@@ -40,7 +40,7 @@ def far_buildings():
     out = {}
     rng = np.random.default_rng(7)
     parts = {"walls": [], "roofs": []}
-    for roof, wall in pickle.load(open(CACHE / "far.pkl", "rb")):
+    for roof, wall in pickle.load(open(CACHE / "far.pkl", "rb")) + pickle.load(open(CACHE / "ring.pkl", "rb")):
         c = roof.reshape(-1, 3)
         m, size = c.mean(0), np.ptp(c[:, :2], axis=0)
         gap = max(AREA["eMin"] - m[0], m[0] - AREA["eMax"], AREA["nMin"] - m[1], m[1] - AREA["nMax"])
