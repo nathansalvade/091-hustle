@@ -1,0 +1,46 @@
+// Screenshot di verifica: node tools/shots.mjs <cartella> [nome...]
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { preview } from 'vite';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+// x,z in metri locali; y sopra il terreno; ora del giorno
+const VIEWS = {
+  piazza: { e: [-215, 1.7, -30], a: [-160, 8, -62], h: 10.5 }, piazza2: { e: [-110, 1.7, -35], a: [-190, 9, -58], h: 10.5 },
+  portici: { e: [-172, 1.7, -46], a: [-140, 3, -58], h: 11 }, torre: { e: [-215, 1.7, -40], a: [-280, 24, 14], h: 10 }, strisce: { e: [-88, 7, -20], a: [-95, 0, -34], h: 11 }, auto: { e: [187, 2.0, -302], a: [191, 0.4, -307], h: 11 }, corte: { e: [-335, 12, 215], a: [-365, 9, 160], h: 11 }, castello: { e: [-330, 1.7, 215], a: [-376, 10, 165], h: 11 },
+  stazione: { e: [184, 1.7, -318], a: [230, 5, -345], h: 10.5 }, lungolago: { e: [208, 1.7, -60], a: [330, 6, 100], h: 17.5 },
+  vicolo: { e: [-435, 1.7, -60], a: [-400, 4, -20], h: 12 }, viale: { e: [60, 1.7, 60], a: [120, 5, 200], h: 15 },
+  alto: { e: [-60, 90, 190], a: [-200, 0, -40], h: 11 }, zenit: { e: [-180, 420, 1], a: [-180, 0, 0], h: 13 }, nord: { e: [300, 60, 150], a: [-200, 60, -500], h: 16 },
+  sera: { e: [-215, 1.7, -30], a: [-160, 8, -62], h: 20.7 }, notte: { e: [-110, 1.7, -35], a: [-190, 9, -58], h: 23 }, tetti: { e: [-480, 45, 120], a: [-380, 0, -20], h: 9 },
+  torre2: { e: [-262, 36, 25], a: [-286, 24, -17], h: 11 }, torre3: { e: [-240, 26, -40], a: [-286, 25, -17], h: 10 },
+  duomo: { e: [-240, 1.7, 20], a: [-262, 6, -30], h: 14 }, lago: { e: [330, 25, 60], a: [200, 5, -250], h: 9 },
+};
+const [dir = 'shots', ...names] = process.argv.slice(2);
+mkdirSync(dir, { recursive: true });
+const server = await preview({ preview: { port: 0, open: false }, logLevel: 'error' });
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
+page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('GPU stall') && console.log(m.type(), m.text().slice(0, 600)));
+page.on('pageerror', (e) => console.log('ERRORE', e.message));
+await page.goto(`${server.resolvedUrls.local[0]}?manuale=1`);
+await page.waitForFunction(() => document.documentElement.dataset.pronto || document.querySelector('.error'), null, { timeout: 120000 });
+if (await page.$('.error')) { console.log(await page.textContent('.error')); process.exit(1); }
+await page.addStyleTag({ content: '#menu,#hud{display:none!important}' });
+for (const n of names.length ? names : Object.keys(VIEWS)) {
+  const info = await page.evaluate(async (v) => {
+    const g = window.__gioco, V = g.THREE.Vector3;
+    g.view.override = { eye: new V(v.e[0], g.height(v.e[0], v.e[2]) + v.e[1], v.e[2]), at: new V(v.a[0], g.height(v.a[0], v.a[2]) + v.a[1], v.a[2]) };
+    g.hour = v.h;
+    g.draw();
+    while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60));
+    const t = performance.now();
+    g.draw();
+    return { ms: Math.round(performance.now() - t), calls: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles };
+  }, VIEWS[n]);
+  await page.screenshot({ path: `${dir}/${n}.png` });
+  console.log(n, JSON.stringify(info));
+}
+await browser.close();
+await server.close();
+process.exit(0);
