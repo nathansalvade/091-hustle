@@ -8,8 +8,6 @@ const ROOT = path.join(__dirname, '..', 'dist');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.commandLine.appendSwitch('force_high_performance_gpu');
 const smoke = process.argv.includes('--collaudo');
-// il runner macOS Intel non ha una GPU utilizzabile: solo li' il collaudo disegna via software
-if (smoke && process.argv.includes('--software')) app.commandLine.appendSwitch('use-angle', 'swiftshader');
 if (smoke) { app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('enable-unsafe-swiftshader'); }
 
 function handle(request) {
@@ -24,15 +22,16 @@ async function selfTest(win) {
   const fail = (m) => { fs.writeFileSync(path.join(out, 'collaudo.json'), JSON.stringify({ ok: false, errore: m })); console.error(`COLLAUDO FALLITO: ${m}`); app.exit(1); };
   const t0 = Date.now();
   const stato = (m) => console.log(`[collaudo ${Math.round((Date.now() - t0) / 1000)} s] ${m}`);
-  setTimeout(() => fail('tempo scaduto'), 240000);
+  setTimeout(() => fail('tempo scaduto'), (Number(process.env.COLLAUDO_MINUTI) || 4) * 60000);
   setInterval(() => stato(app.getAppMetrics().map((p) => `${p.type} ${Math.round(p.memory.workingSetSize / 1024)} MB ${Math.round(p.cpu.percentCPUUsage)}%`).join(', ')), 15000);
   win.webContents.on('render-process-gone', (_e, d) => fail(`processo grafico terminato: ${d.reason}`));
   stato('pagina caricata');
   stato(`GPU ${JSON.stringify(app.getGPUFeatureStatus())}`);
   try {
     const r = await win.webContents.executeJavaScript(`new Promise((ok, no) => { const t = setInterval(() => {
+      const b = document.querySelector('#load'); if (b && b.value !== window.__p) console.log('caricamento ' + Math.round((window.__p = b.value) * 100) + '%');
       const e = document.querySelector('.error'); if (e) { clearInterval(t); no(new Error(e.textContent)); }
-      if (!document.documentElement.dataset.pronto) return; clearInterval(t);
+      if (!document.documentElement.dataset.pronto) return; clearInterval(t); console.log('pronto');
       const g = window.__gioco; g.input.lock = () => {}; document.querySelector('#play').click();
       const z0 = g.player.pos.z, x0 = g.player.pos.x; g.input.hold('KeyW', true); g.advance(2); g.input.hold('KeyW', false); g.draw();
       const d = g.renderer.getContext(), i = d.getExtension('WEBGL_debug_renderer_info');

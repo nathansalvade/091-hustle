@@ -12,9 +12,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, nome: windows, pacchetto: --win }
-          # ogni DMG si collauda sul processore a cui e' destinato
-          - { os: macos-15, nome: macos-arm64, arch: arm64, pacchetto: --mac dmg --arm64 }
-          - { os: macos-15-intel, nome: macos-x64, arch: x64, pacchetto: --mac dmg --x64, opzioni: --software }
+          - { os: macos-15, nome: macos, pacchetto: --mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -50,18 +48,24 @@ jobs:
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Il gioco non termina il collaudo' }
           Get-Content release/collaudo.json
           if ($p.ExitCode -ne 0) { throw "Collaudo fallito: $($p.ExitCode)" }
-      - name: Monta il DMG e collauda (macOS)
+      - name: Monta i DMG e collauda (macOS)
         if: runner.os == 'macOS'
         env: { COLLAUDO_DIR: "${{ github.workspace }}/release" }
+        # Il pacchetto Intel gira con Rosetta: i runner Intel di GitHub non hanno ne' Metal ne' un WebGL software.
+        # Il primo avvio traduce tutto Electron, percio' ha un limite di tempo piu' alto.
         run: |
+          softwareupdate --install-rosetta --agree-to-license || true
           app="/Applications/Locarno 3D.app"
-          mnt=$(mktemp -d)
-          hdiutil attach -nobrowse -mountpoint "$mnt" release/*-${{ matrix.arch }}.dmg
-          cp -R "$mnt/Locarno 3D.app" /Applications/
-          hdiutil detach "$mnt"
-          codesign --verify --deep "$app"
-          file "$app/Contents/MacOS/Locarno 3D"
-          "$app/Contents/MacOS/Locarno 3D" --collaudo ${{ matrix.opzioni }}
+          for arch in arm64 x64; do
+            mnt=$(mktemp -d)
+            hdiutil attach -nobrowse -mountpoint "$mnt" release/*-"$arch".dmg > /dev/null
+            rm -rf "$app"; cp -R "$mnt/Locarno 3D.app" /Applications/
+            hdiutil detach "$mnt"
+            codesign --verify --deep "$app"
+            file "$app/Contents/MacOS/Locarno 3D"
+            COLLAUDO_MINUTI=$([ "$arch" = x64 ] && echo 15 || echo 4) "$app/Contents/MacOS/Locarno 3D" --collaudo
+            mv release/collaudo.png "release/collaudo-$arch.png"; mv release/collaudo.json "release/collaudo-$arch.json"
+          done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
