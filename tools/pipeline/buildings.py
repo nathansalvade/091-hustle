@@ -17,12 +17,15 @@ from common import AREA, CACHE, CFG, OE, OH, ON, OUT, TILE, Grid, dtm, mosaic, t
 from glb import write
 
 # tinte viste nelle foto di riferimento di Piazza Grande e del centro
-TRAD = [(233, 205, 150), (238, 220, 178), (226, 160, 120), (217, 142, 118), (196, 205, 160), (240, 232, 212), (229, 187, 122),
-        (205, 120, 104), (236, 214, 190), (214, 200, 172), (232, 196, 160), (190, 200, 205), (243, 236, 222), (222, 175, 140)]
-MODERN = [(232, 230, 224), (214, 210, 202), (240, 238, 232), (198, 194, 186), (225, 214, 196), (205, 208, 210), (236, 224, 204)]
-W_TRAD, W_MOD, W_BALC, W_BALCM, W_SHOP, W_DOOR, W_ARCH, W_SLIT, W_ATTIC = range(9)
+TRAD = [(233, 205, 150), (238, 220, 178), (230, 184, 150), (224, 172, 150), (196, 205, 160), (240, 232, 212), (229, 187, 122),
+        (214, 152, 136), (236, 214, 190), (214, 200, 172), (232, 196, 160), (190, 200, 205), (243, 236, 222), (228, 192, 162)]
+MODERN = [(224, 218, 206), (206, 198, 184), (232, 224, 208), (190, 182, 170), (220, 204, 180), (202, 200, 196), (228, 212, 186)]
+W_TRAD, W_MOD, W_BALC, W_BALCM, W_SHOP, W_DOOR, W_ARCH, W_SLIT, W_ATTIC, W_CLOCK, W_BELFRY = range(11)
 STONE_A, PLASTER_A, MODERN_A = 0, 128, 255
 POST = 0.7
+# facciate di Piazza Grande: tinte lette dalle foto libere, assegnate in sequenza (l'ordine e' approssimato)
+PIAZZA = [(226, 176, 128), (214, 148, 134), (225, 214, 190), (194, 204, 160), (232, 178, 156), (238, 216, 160), (222, 162, 132), (238, 226, 200),
+          (168, 188, 200), (228, 190, 150)]
 
 
 def rng_of(key):
@@ -112,7 +115,8 @@ def planes(rec, footprint):
 
 
 def emit_wall(mesh, pl, poly, color, base):
-    v, i = tri2d(poly)
+    # 1,5 cm di sovrapposizione: chiude le fessure fra pareti con vertici non coincidenti
+    v, i = tri2d(poly.buffer(0.015, join_style="mitre"))
     if not len(i):
         return
     pos = np.column_stack([pl["o"] + v[:, :1] * pl["d"], v[:, 1]])
@@ -194,7 +198,7 @@ def arcades(sc, blds):
             continue
         for pl in b["planes"]:
             u0, z0, u1, z1 = pl["poly"].bounds
-            if z1 < b["base"] + 6 or u1 - u0 < 2.5:
+            if np.hypot(*(pl["o"] + pl["d"] * (u0 + u1) / 2 - CFG["torreCivica"])) < 5 or z1 < b["base"] + 6 or u1 - u0 < 2.5:
                 continue
             mid = pl["o"] + pl["d"] * (u0 + u1) / 2
             s = sc.guide.project(shapely.Point(mid))
@@ -213,6 +217,12 @@ def arcades(sc, blds):
             segs.append({"b": b, "pl": pl, "a": a, "c": c, "top": top, "strip": strip, "L": u1 - u0, "u0": u0})
     if not segs:
         return [], None
+    order = []
+    for s in sorted(segs, key=lambda s: sc.guide.project(shapely.Point((s["a"] + s["c"]) / 2))):
+        if not any(s["b"] is o for o in order):
+            order.append(s["b"])
+    for i, b in enumerate(order):
+        b["style"], b["col"] = "trad", (*PIAZZA[i % len(PIAZZA)], PLASTER_A)
     allp = shapely.union_all([s["strip"] for s in segs]).buffer(0.7, join_style="mitre").buffer(-0.7, join_style="mitre")
     return segs, allp
 
@@ -231,6 +241,28 @@ def carve(pl, poly, segs, allp):
         near = min(segs, key=lambda s: s["strip"].distance(g))
         poly = poly.difference(shapely.box(min(us) - 0.02, -10, max(us) + 0.02, near["top"]))
     return poly
+
+
+def civic_tower(b, wins):
+    """Torre civica: volume dai dati; pietra, orologi e cella campanaria dalle foto."""
+    t = np.array(CFG["torreCivica"])
+    for pl in list(b["planes"]):
+        u0, _, u1, z1 = pl["poly"].bounds
+        c = (t - pl["o"]) @ pl["d"]
+        gap = abs((t - pl["o"]) @ pl["n"])
+        if gap > 4.5 or z1 < b["base"] + 25 or not u0 - 1 < c < u1 + 1:
+            continue
+        # se la parete e' allineata al palazzo, solo la parte che emerge dal tetto e' torre
+        part = pl["poly"].intersection(shapely.box(c - 3.7, b["base"] + (16.5 if u1 - u0 > 8 else -20), c + 3.7, 999))
+        if part.is_empty or part.area < 10:
+            continue
+        pl["poly"] = pl["poly"].difference(part)
+        a0, _, a1, _ = part.bounds
+        b["planes"].append({**pl, "poly": part, "color": (150, 142, 128, STONE_A)})
+        mid = pl["o"] + pl["d"] * (a0 + a1) / 2
+        for off in (-1.15, 1.15):
+            wins[b["tile_id"]].append((*(mid + pl["d"] * off), z1 - 2.0, *pl["n"], 1.5, 2.5, W_BELFRY, 0))
+        wins[b["tile_id"]].append((*mid, z1 - 6.0, *pl["n"], 3.0, 3.0, W_CLOCK, 0))
 
 
 def build_arcades(sc, segs, allp, meshes, wins):
@@ -313,6 +345,8 @@ def facades(sc, b, wins):
     balcony = r.random() < (0.45 if st == "trad" else 0.6)
     for pl in b["planes"]:
         poly = pl["poly"]
+        if poly.is_empty or "color" in pl:
+            continue
         u0, z0, u1, z1 = poly.bounds
         L = u1 - u0
         if L < 1.8 or z1 - b["base"] < 2.4:
@@ -408,13 +442,15 @@ def main():
     seg_of = {id(s["pl"]): s["top"] for s in segs}
     for b in blds:
         near = allp is not None and b["fp"].intersects(allp)
+        if b["fp"].buffer(1).contains(shapely.Point(CFG["torreCivica"])):
+            civic_tower(b, wins)
         for pl in b["planes"]:
             if near:
                 pl["poly"] = carve(pl, pl["poly"], segs, allp)
                 if id(pl) in seg_of:
                     pl["carved"] = seg_of[id(pl)]
             if not pl["poly"].is_empty:
-                emit_wall(walls[b["tile_id"]], pl, pl["poly"], b["col"], b["base"])
+                emit_wall(walls[b["tile_id"]], pl, pl["poly"], pl.get("color", b["col"]), b["base"])
         facades(sc, b, wins)
         roof = np.array(b["rec"]["roof"])
         if len(roof):

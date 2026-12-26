@@ -1,2 +1,119 @@
-# locarno
-Gioco stile Grand Theft Auto ambientato a Locarno.
+# Locarno 3D
+
+Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
+
+![Piazza Grande](docs/img/piazza.jpg)
+![Locarno dall'alto](docs/img/alto.jpg)
+
+## Installare
+
+Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/locarno/releases). Dopo l'installazione il gioco non usa internet.
+
+| Computer | File |
+|---|---|
+| Windows 10 o 11 | `Locarno3D-…-win-x64.exe` |
+| Mac con Apple Silicon (M1 e successivi) | `Locarno3D-…-mac-arm64.dmg` |
+| Mac con Intel | `Locarno3D-…-mac-x64.dmg` |
+
+Le applicazioni non sono firmate con un certificato a pagamento, quindi il sistema mostra un avviso.
+
+**Windows (SmartScreen).** Compare «PC protetto da Windows». Scegli **Ulteriori informazioni**, poi **Esegui comunque**.
+
+**macOS (Gatekeeper).** Apri il `.dmg` e trascina Locarno 3D in Applicazioni. Al primo avvio macOS lo blocca: chiudi l'avviso, apri **Impostazioni di Sistema → Privacy e sicurezza**, scorri fino al messaggio su Locarno 3D e scegli **Apri comunque**. Se invece macOS dice che l'app è danneggiata, togli l'attributo di quarantena dal Terminale:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Locarno 3D.app"
+```
+
+Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256SUMS.txt` nella release.
+
+## Comandi
+
+| Azione | Tastiera | Gamepad |
+|---|---|---|
+| Muoversi, guidare | W A S D o frecce | Levetta sinistra, RT e LT |
+| Guardarsi intorno | Mouse | Levetta destra |
+| Correre | Maiusc | B |
+| Saltare, freno a mano | Spazio | A |
+| Salire e scendere dall'auto | E | Y |
+| Prima o terza persona | V | RB |
+| Mappa grande | M | Select |
+| Clacson | H | R3 |
+| Rimettere in piedi l'auto | R | Croce su |
+| Avanzare di un'ora | T | – |
+| Pausa | Esc o P | Start |
+| Schermo intero | F11 | – |
+
+Se il gioco va a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
+
+## Che cosa è fedele e che cosa è approssimato
+
+| Elemento | Fedele ai dati | Approssimato |
+|---|---|---|
+| Terreno e rive | Quote swissALTI3D (0,5 m, nel gioco a 1 m), riva del lago | Fondale; sotto i ponti c'è un terrapieno |
+| Edifici | Pianta, altezza, forma e colore dei tetti | Colore dei muri, finestre, persiane, balconi, porte, vetrine |
+| Portici di Piazza Grande | Facciate su cui si trovano | Forma e passo degli archi, profondità (3,5 m) |
+| Torre civica e castello | Volume e altezza | Pietra, orologio, cella campanaria, feritoie: da foto libere |
+| Strade | Tracciati, nomi, sensi unici, larghezza per classe | Segnaletica orizzontale, larghezza dei marciapiedi |
+| Suolo | Ortofoto a 10 cm | Auto e ombre rimosse dalle strade, trama dei materiali |
+| Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica; gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |
+| Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
+| Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
+| Auto | – | Modelli generici; una per parcheggio OSM, più una alla stazione |
+
+La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
+
+## Sviluppare
+
+Servono [Node.js 22](https://nodejs.org) e [Git LFS](https://git-lfs.com).
+
+```bash
+git lfs install
+```
+```bash
+git clone https://github.com/nathansalvade/locarno.git && cd locarno
+```
+```bash
+npm ci
+```
+```bash
+npm run dev
+```
+
+| Comando | Effetto |
+|---|---|
+| `npm run dev` | Gioco nel browser, con ricarica automatica |
+| `npm run desktop` | Gioco in Electron |
+| `npm run lint`, `npm run typecheck`, `npm test` | Controlli della CI |
+| `npm run dist` | Pacchetti per il sistema in uso, in `release/` |
+| `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto (serve Playwright) |
+| `node tools/shots.mjs shots` | Screenshot di controllo (serve Playwright) |
+
+### Rigenerare i dati
+
+I dati convertiti (circa 50 MB) sono in `public/data`, in Git LFS. Per ricrearli servono Python 3.12 o successivo e circa 5 GB liberi: lo script scarica circa 4 GB da swisstopo e OpenStreetMap.
+
+```bash
+python -m venv .venv && . .venv/bin/activate && pip install -r tools/pipeline/requirements.txt
+```
+```bash
+python tools/pipeline/build.py
+```
+
+Se un download non riesce, lo script si ferma e indica il file esatto da scaricare a mano. Per ripartire da un passo: `python tools/pipeline/build.py ground`. OpenStreetMap cambia nel tempo, quindi il risultato può differire leggermente.
+
+### Aggiungere zone della città
+
+In `tools/pipeline/config.json` allarga `area` (a multipli di 250 m), aggiungi i chilometri quadrati necessari in `sources` e allarga `osmBbox`. Il gioco legge l'elenco dei tasselli da `world.json`. La Madonna del Sasso è circa 100 m a nord dell'area attuale: oggi si vede sullo sfondo.
+
+### Rami e rilasci
+
+`main` è stabile, `develop` raccoglie il lavoro, ogni modifica passa da un ramo `feature/…` o `fix/…` e da una pull request. Per un rilascio: ramo `release/x.y.z` (Actions costruisce e collauda i pacchetti), merge in `main`, tag `vx.y.z` (Actions pubblica), merge in `develop`.
+
+## Dati e licenze
+
+- © swisstopo: swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D ([condizioni](https://www.swisstopo.admin.ch/it/condizioni-generali-dutilizzo-ogd))
+- © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`) restano sotto ODbL.
+- Three.js (MIT), Rapier (Apache 2.0), Electron (MIT)
+
+Le foto di Wikimedia Commons sono servite solo come riferimento visivo e non sono incluse.

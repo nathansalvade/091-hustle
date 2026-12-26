@@ -1,0 +1,12 @@
+{
+  "appId": "ch.locarno3d.gioco",
+  "productName": "Locarno 3D",
+  "copyright": "Dati © swisstopo, © OpenStreetMap contributors",
+  "directories": { "output": "release", "buildResources": "build" },
+  "files": ["dist/**", "electron/**", "package.json", "!node_modules/**"],
+  "asar": true,
+  "artifactName": "Locarno3D-${version}-${os}-${arch}.${ext}",
+  "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+  "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "installerLanguages": ["it_IT"], "language": "1040" },
+  "mac": { "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }], "category": "public.app-category.games", "identity": "-", "hardenedRuntime": false, "gatekeeperAssess": false }
+}

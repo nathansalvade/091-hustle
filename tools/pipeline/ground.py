@@ -11,7 +11,7 @@ from rasterio.transform import from_origin
 from scipy import ndimage as ndi
 
 import osm
-from common import AREA, CACHE, OE, OH, ON, OUT, TILE, dtm, mosaic, tiles
+from common import AREA, CACHE, CFG, OE, OH, ON, OUT, TILE, dtm, mosaic, tiles
 
 LAKE = 193.396  # quota del lago in swissALTI3D, LN02
 R = 0.25
@@ -218,6 +218,11 @@ def main():
     can = ndi.gaussian_filter(((chm > 2.5) & ~clean & ~foot).astype(np.float32), 2)[..., None]
     blur = np.stack([ndi.gaussian_filter(ortho[..., i], 6) for i in range(3)], -1) * 1.12
     base = base * (1 - can) + blur * can
+    # l'ortofoto contiene gia' le ombre del giorno del volo: si schiariscono, altrimenti raddoppiano
+    L = ndi.gaussian_filter(base.mean(-1), 2)
+    gain = np.where(clean | lakeq | foot, 1, np.clip(np.where(grass, 78, 104) / np.maximum(L, 1), 1, 2.4) ** 0.85)
+    gain = ndi.gaussian_filter(gain, 1.5)[..., None]
+    base = base * gain * (1 + (gain - 1) * np.array([0.06, 0.0, -0.12]))
     # cordolo del marciapiede
     kerb = carriage & (ndi.distance_transform_edt(carriage) * R <= 0.3) & ndi.binary_dilation(walk, iterations=2)
     base[kerb] = 168
@@ -229,8 +234,17 @@ def main():
     hi = np.moveaxis(mosaic("swissimage*", b, 1000 / 8192)[:3], 0, -1)
     hh, hw = hi.shape[:2]
     up = lambda m, o=Image.Resampling.BILINEAR: np.asarray(Image.fromarray(m).resize((hw, hh), o))
+    # il pavimento dei portici sta sotto i tetti: solo nella texture del suolo prende la pietra della piazza
+    arc = burn([shapely.LineString(CFG["portici"]).buffer(11)]).astype(bool) & foot
+    floor = med * 1.04
+    k = ndi.gaussian_filter(arc.astype(np.float32), 1)[..., None]
+    under = base * (1 - k) + floor * k
+    stone |= arc
+    gh = up((np.clip(gain[..., 0] - 1, 0, 1.5) / 1.5 * 255).astype(np.uint8)).astype(np.float32)[..., None] / 255 * 1.5 + 1
+    hi = np.clip(hi * gh * (1 + (gh - 1) * np.array([0.06, 0.0, -0.12])), 0, 255)
+    soft = np.maximum(soft, k)
     keep = up(((1 - np.maximum(soft, can)[..., 0]) * 255).astype(np.uint8)).astype(np.float32)[..., None] / 255
-    hi = (hi * keep + up(base) * (1 - keep)).astype(np.uint8)
+    hi = (hi * keep + up(np.clip(under, 0, 255).astype(np.uint8)) * (1 - keep)).astype(np.uint8)
     mask = np.stack([asphalt | walk | (paved & ~stone), stone, grass], -1).astype(np.uint8) * 255
     mask = np.stack([ndi.gaussian_filter(mask[..., i].astype(np.float32), 1.2) for i in range(3)], -1).astype(np.uint8)
 

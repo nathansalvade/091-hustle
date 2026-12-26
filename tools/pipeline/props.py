@@ -6,7 +6,7 @@ import shapely
 from scipy import ndimage as ndi
 
 import osm
-from common import AREA, CACHE, OE, OH, ON, OUT, Grid, dtm
+from common import AREA, CACHE, OE, OH, ON, OUT, game_ground
 from ground import BOX, CARS, burn, road_list
 
 NODES = [("amenity", "bench", "bench"), ("highway", "street_lamp", "lamp"), ("amenity", "waste_basket", "bin"),
@@ -17,8 +17,7 @@ HEIGHT = {"wall": 1.1, "retaining_wall": 0.9, "city_wall": 2.0, "fence": 1.2, "h
 
 
 def main():
-    d = dtm()
-    ground = Grid(np.load(CACHE / "ground.npy"), d.e0, d.n1, d.res)
+    ground = game_ground()
     foot = np.load(CACHE / "roofz.npy") > 0
     s = np.load(CACHE / "surf.npz")
     pts, ways = osm.load()

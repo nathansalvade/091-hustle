@@ -1,0 +1,31 @@
+# Scelte tecniche
+
+| Scelta | Motivo |
+|---|---|
+| Origine locale LV95 2705000 / 1114000, quota 193 m LN02 | Coordinate sotto 1 km: nessun errore di precisione in virgola mobile |
+| Assi: x = est, y = quota, z = −nord | Convenzione di Three.js, rotazione pura dai dati LV95 |
+| Tasselli da 250 m numerati dall'origine | Si aggiungono zone allargando `area` in `tools/pipeline/config.json`; indici negativi ammessi |
+| Terreno come altezze a 16 bit, non glTF | 127 KB per tassello invece di circa 1,3 MB; la stessa griglia crea maglia e collisioni |
+| Edifici in glTF con attributi quantizzati | 1.024 edifici in circa 8 MB |
+| CityGML invece del GDB per gli edifici | Il GDB usa superfici TIN non leggibili da pyogrio; il CityGML ufficiale distingue tetti e muri |
+| Strade dipinte sul terreno, non mesh separate | Non possono finire sotto il suolo |
+| Ortofoto «ripulita» sulle superfici carrabili | Auto e ombre del giorno del volo sostituite dalla mediana locale del colore reale |
+| Ponti dalla quota swissTLM3D | swissALTI3D rimuove gli impalcati; sotto resta un terrapieno |
+| Lago dalla zona piatta a 193,396 m di swissALTI3D | Riva precisa a 0,5 m; fondale sintetico, non visibile |
+| Alberi: swissTLM3D, poi cime LiDAR mancanti, poi OSM | Altezza e chioma misurate dal LiDAR (2020) |
+| Dati convertiti in Git LFS (circa 50 MB) | Disponibili anche ad Actions, con cache |
+| WebGLRenderer senza post-processing | Più fluido su portatili con grafica integrata |
+| Rapier, veicolo a raggi | Guida stabile e semplice |
+| Freno come decelerazione esplicita | I freni del controller di Rapier calano con la velocità: l’auto non si fermava mai del tutto |
+| Suoni sintetizzati | Nessun file o licenza esterna |
+
+## Controllo dell'allineamento
+
+- LiDAR a terra meno swissALTI3D (2705-1113, 20.000 punti): mediana +0,3 cm; 80% entro −2,5 / +3,0 cm.
+- Tetti swissBUILDINGS3D sull'ortofoto: coincidono a vista in tutto il centro.
+- Torre civica: 32 m sopra la stessa quota di riferimento sia in swissBUILDINGS3D sia nel LiDAR.
+- Basi degli edifici: mediana 3,5 m sotto il terreno (fatto apposta da swisstopo): nessun edificio sospeso.
+
+## Differenze di data fra le fonti
+
+Terreno 2022, ortofoto 2024, LiDAR 2020, edifici 2024, swissTLM3D 2026, OSM alla data di download. Alberi tagliati o cantieri dopo il 2020 possono non corrispondere.
