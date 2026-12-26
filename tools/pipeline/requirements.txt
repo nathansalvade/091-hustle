@@ -1,0 +1,10 @@
+numpy
+scipy
+rasterio
+laspy[lazrs]
+pyproj
+shapely
+pyogrio
+pillow
+mapbox-earcut
+lxml
