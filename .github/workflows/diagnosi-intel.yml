@@ -1,0 +1,30 @@
+name: Diagnosi Mac Intel
+on: { push: { branches: ["fix/collaudo-mac-intel"] } }
+permissions: { contents: read }
+jobs:
+  diagnosi:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/dati
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run dist -- --mac dir --x64
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - run: |
+          system_profiler SPDisplaysDataType; sysctl -n machdep.cpu.brand_string hw.memsize
+          app="$PWD/release/mac/Locarno 3D.app"; ls release; find "$app" -name '*.dylib'
+          export COLLAUDO_DIR=$PWD/release
+          prova() { n="$1"; shift; echo "=== $n: $*"; "$app/Contents/MacOS/Locarno 3D" --collaudo --enable-logging=stderr "$@" > "log-$n" 2>&1 & p=$!
+            for i in $(seq 90); do kill -0 $p 2>/dev/null || break; sleep 1; done; kill -9 $p 2>/dev/null || true
+            grep -E 'COLLAUDO|GPU \{|gpu|angle|ANGLE|gl_|vulkan|swift' "log-$n" | cut -c1-420 | sort -u | head -14; }
+          prova base
+          SENZA_HP=1 prova senzahp
+          SENZA_HP=1 prova swift --use-gl=angle --use-angle=swiftshader
+          SENZA_HP=1 prova swiftwebgl --use-gl=angle --use-angle=swiftshader-webgl
+          SENZA_HP=1 prova swiftnosb --use-gl=angle --use-angle=swiftshader --disable-gpu-sandbox
+          SENZA_HP=1 prova swiftinproc --use-gl=angle --use-angle=swiftshader --in-process-gpu
+          SENZA_HP=1 prova metalnosb --use-angle=metal --disable-gpu-sandbox
+          SENZA_HP=1 prova gl --use-angle=gl
+          SENZA_HP=1 prova disablegpu --disable-gpu

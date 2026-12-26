@@ -6,7 +6,7 @@ const { pathToFileURL } = require('node:url');
 // I file del gioco si servono da app://gioco/: nessun server e nessuna connessione a internet.
 const ROOT = path.join(__dirname, '..', 'dist');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
-app.commandLine.appendSwitch('force_high_performance_gpu');
+if (!process.env.SENZA_HP) app.commandLine.appendSwitch('force_high_performance_gpu');
 const smoke = process.argv.includes('--collaudo');
 // il runner macOS Intel non ha una GPU utilizzabile: solo li' il collaudo disegna via software
 if (smoke && process.argv.includes('--software')) app.commandLine.appendSwitch('use-angle', 'swiftshader');
