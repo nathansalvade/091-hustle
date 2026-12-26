@@ -1,0 +1,94 @@
+// Collaudo del percorso: un bot va dalla stazione a Piazza Grande e al castello, a piedi e in auto.
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { preview } from 'vite';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const server = await preview({ preview: { port: 0, open: false }, logLevel: 'error' });
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const url = `${server.resolvedUrls.local[0]}?manuale=1`;
+mkdirSync('shots', { recursive: true });
+
+async function run(mode) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
+  await page.click('#play');
+  const res = await page.evaluate(async (mode) => {
+    const g = window.__gioco, map = await (await fetch('data/map.json')).json();
+    g.input.lock = () => {};
+    const drive = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'service']);
+    const nodes = new Map(), key = (p) => `${p[0].toFixed(1)}_${p[1].toFixed(1)}`;
+    const node = (p) => { const k = key(p); if (!nodes.has(k)) nodes.set(k, { p, e: [] }); return nodes.get(k); };
+    for (const r of map.roads) {
+      if (r.u || (mode === 'auto' && (!drive.has(r.k) || r.w < 3.5)) || r.k === 'steps') continue;
+      for (let i = 1; i < r.p.length; i++) {
+        const a = node(r.p[i - 1]), b = node(r.p[i]), l = Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) * (mode === 'auto' && r.k === 'service' ? 3 : 1);
+        if (r.o !== '-1') a.e.push([b, l]);
+        if (mode === 'piedi' || !['yes', '-1'].includes(r.o) || r.k === 'living_street') b.e.push([a, l]);
+        if (r.o === '-1') b.e.push([a, l]);
+      }
+    }
+    const all = [...nodes.values()], near = (x, z, ok = () => true) => all.filter(ok).reduce((m, n) => (Math.hypot(n.p[0] - x, n.p[1] - z) < Math.hypot(m.p[0] - x, m.p[1] - z) ? n : m));
+    const path = (s, t) => {
+      const d = new Map([[s, 0]]), prev = new Map(), open = new Set([s]), done = new Set();
+      while (open.size) {
+        let n; for (const o of open) if (!n || d.get(o) < d.get(n)) n = o;
+        if (n === t) break;
+        open.delete(n); done.add(n);
+        for (const [m, l] of n.e) { const v = d.get(n) + l; if (!done.has(m) && v < (d.get(m) ?? 1e9)) { d.set(m, v); prev.set(m, n); open.add(m); } }
+      }
+      if (!d.has(t)) return null;
+      const out = [t]; while (out[0] !== s) out.unshift(prev.get(out[0])); return out.map((n) => n.p);
+    };
+    const targets = mode === 'auto' ? [['Piazza Grande', -125, -18], ['Castello', -300, 215]] : [['Piazza Grande', -190, -25], ['Castello', -345, 95]];
+    const log = [], trace = [];
+    if (mode === 'auto') { const c = g.cars[0].position; g.player.place(c.x + 1.9, g.height(c.x + 1.9, c.z) + 0.05, c.z); g.advance(0.3); g.input.hold('KeyE', true); g.advance(0.02); g.input.hold('KeyE', false); if (!g.car) return { ok: false, log: ['non sale in auto'] }; }
+    const pos = () => (g.car ? g.car.position : g.player.pos);
+    for (const [name, x, z] of targets) {
+      const flood = (n0) => { const r = new Set(), st = [n0]; while (st.length) { const n = st.pop(); if (r.has(n)) continue; r.add(n); n.e.forEach(([m]) => st.push(m)); } return r; };
+      // si parte dal nodo vicino da cui l'intera rete e' raggiungibile, rispettando i sensi unici
+      const starts = all.map((n) => [Math.hypot(n.p[0] - pos().x, n.p[1] - pos().z), n]).sort((m, n) => m[0] - n[0]).slice(0, 40);
+      let start, reach; for (const [, n] of starts) { const r = flood(n); if (!reach || r.size > reach.size * 1.5) { start = n; reach = r; } }
+      const goal = near(x, z, (n) => reach.has(n)), pts = path(start, goal), miss = Math.hypot(goal.p[0] - x, goal.p[1] - z);
+      if (!pts || miss > 60) { log.push(`${name}: nessun percorso (nodo a ${miss.toFixed(0)} m)`); return { ok: false, log }; }
+      log.push(`percorso ${pts.reduce((l, p, k) => (k ? l + Math.hypot(p[0] - pts[k - 1][0], p[1] - pts[k - 1][1]) : 0), 0).toFixed(0)} m da ${start.p} a ${goal.p}`);
+      // infittisce il percorso
+      const w = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2)); for (let k = 1; k <= n; k++) w.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); }
+      let i = 0, t = 0, stuck = 0, stucks = 0, lx = pos().x, lz = pos().z, rev = 0, vmax = 0;
+      const press = (k, on) => g.input.hold(k, on);
+      while (i < w.length - 1 && t < 400) {
+        const p = pos(), look = mode === 'auto' ? 3.5 + Math.abs(g.car.speed) * 0.45 : 1.6;
+        let best = 1e9; for (let k = i; k < Math.min(w.length, i + 14); k++) { const d = Math.hypot(w[k][0] - p.x, w[k][1] - p.z); if (d < best) { best = d; i = k; } }
+        const a = w[Math.min(w.length - 1, i + Math.ceil(look / 2))], yaw = Math.atan2(-(a[0] - p.x), -(a[1] - p.z));
+        if (Math.hypot(w.at(-1)[0] - p.x, w.at(-1)[1] - p.z) < (mode === 'auto' ? 5 : 2)) break;
+        if (mode === 'auto') {
+          let e = yaw - g.car.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
+          const v = g.car.speed, target = Math.max(2.5, 9 - Math.abs(e) * 14); vmax = Math.max(vmax, v);
+          press('KeyA', rev > 0 ? e < 0 : e > 0.05); press('KeyD', rev > 0 ? e > 0 : e < -0.05);
+          press('KeyW', rev <= 0 && v < target); press('KeyS', rev > 0 || v > target + 1.5);
+        } else { g.player.yaw = yaw; press('KeyW', true); press('ShiftLeft', true); }
+        g.advance(0.05); t += 0.05; rev -= 0.05; stuck += 0.05;
+        if (stuck > 2) { if (Math.hypot(pos().x - lx, pos().z - lz) < 0.8) { stucks++; log.push(`bloccato a ${pos().x.toFixed(0)},${pos().z.toFixed(0)} verso ${name}`); if (mode === 'auto') rev = 1.6; else { g.player.yaw += 1.2 * (stucks % 2 ? 1 : -1); g.advance(0.7); } if (stucks > 6) break; } stuck = 0; lx = pos().x; lz = pos().z; trace.push([Math.round(lx), Math.round(pos().y), Math.round(lz)]); }
+      }
+      ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ShiftLeft'].forEach((k) => press(k, false));
+      const d = Math.hypot(w.at(-1)[0] - pos().x, w.at(-1)[1] - pos().z), under = g.height(pos().x, pos().z) - pos().y;
+      log.push(`${name}: distanza finale ${d.toFixed(1)} m in ${t.toFixed(0)} s, blocchi ${stucks}, vmax ${(vmax * 3.6).toFixed(0)} km/h, via «${g.street}», scarto dal suolo ${under.toFixed(2)}`);
+      if (d > 8) return { ok: false, log, trace };
+      if (mode === 'auto') { press('Space', true); g.advance(1.5); press('Space', false); }
+    }
+    if (mode === 'auto') { g.input.hold('KeyE', true); g.advance(0.02); g.input.hold('KeyE', false); log.push(g.car ? 'NON scende dall’auto' : 'sceso dall’auto'); if (g.car) return { ok: false, log }; }
+    g.advance(0.5); g.draw(); while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60)); g.draw();
+    return { ok: true, log };
+  }, mode);
+  await page.screenshot({ path: `shots/bot-${mode}.png` });
+  await page.close();
+  console.log(`== ${mode}`, res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'), res.ok ? '' : JSON.stringify(res.trace?.slice(-8)));
+  return res.ok && !errors.length;
+}
+const ok = await Promise.all(['piedi', 'auto'].map(run));
+await browser.close();
+await server.close();
+process.exit(ok.every(Boolean) ? 0 : 1);
