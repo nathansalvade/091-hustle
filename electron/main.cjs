@@ -8,6 +8,8 @@ const ROOT = path.join(__dirname, '..', 'dist');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.commandLine.appendSwitch('force_high_performance_gpu');
 const smoke = process.argv.includes('--collaudo');
+// il runner macOS Intel non ha una GPU utilizzabile: solo li' il collaudo disegna via software
+if (smoke && process.argv.includes('--software')) app.commandLine.appendSwitch('use-angle', 'swiftshader');
 if (smoke) { app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('enable-unsafe-swiftshader'); }
 
 function handle(request) {
@@ -26,6 +28,7 @@ async function selfTest(win) {
   setInterval(() => stato(app.getAppMetrics().map((p) => `${p.type} ${Math.round(p.memory.workingSetSize / 1024)} MB ${Math.round(p.cpu.percentCPUUsage)}%`).join(', ')), 15000);
   win.webContents.on('render-process-gone', (_e, d) => fail(`processo grafico terminato: ${d.reason}`));
   stato('pagina caricata');
+  stato(`GPU ${JSON.stringify(app.getGPUFeatureStatus())}`);
   try {
     const r = await win.webContents.executeJavaScript(`new Promise((ok, no) => { const t = setInterval(() => {
       const e = document.querySelector('.error'); if (e) { clearInterval(t); no(new Error(e.textContent)); }
