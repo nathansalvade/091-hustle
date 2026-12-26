@@ -1,0 +1,94 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+    branches: ["release/**"] # prova generale: costruisce e collauda, senza pubblicare
+permissions:
+  contents: read
+jobs:
+  pacchetti:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, nome: windows }
+          - { os: macos-15, nome: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/dati
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - name: Il tag corrisponde alla versione
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm test
+      - run: npm run dist
+      - name: Installa e collauda (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env: { COLLAUDO_DIR: "${{ github.workspace }}/release" }
+        run: |
+          $setup = Get-ChildItem release/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S', "/D=C:\Locarno3D" -Wait
+          $p = Start-Process 'C:\Locarno3D\Locarno 3D.exe' -ArgumentList '--collaudo' -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Il gioco non termina il collaudo' }
+          Get-Content release/collaudo.json
+          if ($p.ExitCode -ne 0) { throw "Collaudo fallito: $($p.ExitCode)" }
+      - name: Monta i DMG e collauda (macOS)
+        if: runner.os == 'macOS'
+        env: { COLLAUDO_DIR: "${{ github.workspace }}/release" }
+        run: |
+          softwareupdate --install-rosetta --agree-to-license || true
+          for arch in arm64 x64; do
+            mnt=$(mktemp -d)
+            hdiutil attach -nobrowse -mountpoint "$mnt" release/*-"$arch".dmg
+            rm -rf "/Applications/Locarno 3D.app"; cp -R "$mnt/Locarno 3D.app" /Applications/
+            hdiutil detach "$mnt"
+            codesign --verify --deep "/Applications/Locarno 3D.app"
+            file "/Applications/Locarno 3D.app/Contents/MacOS/Locarno 3D"
+            "/Applications/Locarno 3D.app/Contents/MacOS/Locarno 3D" --collaudo
+            mv release/collaudo.png "release/collaudo-$arch.png"; mv release/collaudo.json "release/collaudo-$arch.json"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pacchetti-${{ matrix.nome }}
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/collaudo*
+          if-no-files-found: error
+          retention-days: 5
+  pubblica:
+    if: github.ref_type == 'tag'
+    needs: pacchetti
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: pacchetti, merge-multiple: true }
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd pacchetti
+          rm -f collaudo*
+          sha256sum *.exe *.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" *.exe *.dmg SHA256SUMS.txt --verify-tag \
+            --title "Locarno 3D $GITHUB_REF_NAME" --notes-file "../docs/note/$GITHUB_REF_NAME.md"
