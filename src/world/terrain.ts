@@ -1,0 +1,142 @@
+import * as THREE from 'three';
+import { buffer, texture, type WorldMeta } from './data';
+import { HeightMap, HeightTile } from './heights';
+import type { Detail } from './detail';
+
+const NEAR = 1, FAR = 5; // passo della maglia in metri
+
+function tileGeometry(t: HeightTile, step: number, index: THREE.BufferAttribute): THREE.BufferGeometry {
+  const k = t.size / step, w = k + 3; // un anello esterno fa da gonna contro le fessure
+  const pos = new Float32Array(w * w * 3), nor = new Float32Array(w * w * 3), uv = new Float32Array(w * w * 2);
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) {
+    const c = Math.min(Math.max(i - 1, 0), k) * step, r = Math.min(Math.max(j - 1, 0), k) * step;
+    const skirt = i === 0 || j === 0 || i === w - 1 || j === w - 1;
+    const o = j * w + i;
+    pos.set([t.x0 + c, t.node(c, r) - (skirt ? 4 : 0), t.z0 + r], o * 3);
+    const nx = t.node(c - 1, r) - t.node(c + 1, r), nz = t.node(c, r - 1) - t.node(c, r + 1), l = Math.hypot(nx, 2, nz);
+    nor.set([nx / l, 2 / l, nz / l], o * 3);
+    uv.set([c / t.size, r / t.size], o * 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeBoundingSphere();
+  return g;
+}
+
+function gridIndex(k: number) {
+  const w = k + 3, a = new Uint32Array((w - 1) * (w - 1) * 6);
+  let q = 0;
+  for (let j = 0; j < w - 1; j++) for (let i = 0; i < w - 1; i++) {
+    const o = j * w + i;
+    a.set([o, o + w, o + 1, o + 1, o + w, o + w + 1], q);
+    q += 6;
+  }
+  return new THREE.BufferAttribute(a, 1);
+}
+
+interface Tile { t: HeightTile; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; near?: THREE.BufferGeometry; far: THREE.BufferGeometry; hi: 0 | 1 | 2; tex: THREE.Texture[] }
+
+export class Terrain {
+  readonly group = new THREE.Group();
+  readonly heights: HeightMap;
+  private readonly tiles: Tile[] = [];
+  private readonly idx = { near: gridIndex(250 / NEAR), far: gridIndex(250 / FAR) };
+  private overview!: THREE.Texture;
+  private overviewMask!: THREE.Texture;
+
+  constructor(private readonly meta: WorldMeta, private readonly detail: Detail) { this.heights = new HeightMap(meta.tileSize); }
+
+  async load() {
+    const { tiles, tileSize } = this.meta;
+    [this.overview, this.overviewMask] = await Promise.all([texture('overview.webp'), texture('overview_m.webp', false)]);
+    await Promise.all(tiles.map(async ([ix, iz]) => {
+      const t = new HeightTile(ix, iz, tileSize, new Uint16Array(await buffer(`ground/${ix}_${iz}.bin`)));
+      this.heights.add(t);
+      const far = tileGeometry(t, FAR, this.idx.far);
+      const mesh = new THREE.Mesh(far, this.material(t));
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.tiles.push({ t, mesh, far, hi: 0, tex: [] });
+    }));
+  }
+
+  get overviewTexture() { return this.overview; }
+
+  private material(t: HeightTile) {
+    const a = this.meta.area, o = this.meta.origin, w = a.eMax - a.eMin, h = a.nMax - a.nMin;
+    const m = new THREE.MeshStandardMaterial({ map: this.overview, roughness: 0.95, metalness: 0 });
+    const u = {
+      uMask: { value: this.overviewMask },
+      uRect: { value: this.overviewRect(t, w, h, a.eMin - o.e, -(a.nMax - o.n)) },
+      uGrain: { value: this.detail.grain }, uStoneN: { value: this.detail.normal },
+    };
+    m.userData.u = u;
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, u);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vW; uniform sampler2D uMask,uGrain,uStoneN; uniform vec4 uRect; vec3 gM; float gF;`)
+        .replace('#include <map_fragment>', `
+        vec2 muv=uRect.xy+vMapUv*uRect.zw;
+        diffuseColor*=texture2D(map,muv);
+        gM=texture2D(uMask,muv).rgb;
+        float dist=length(vW-cameraPosition);
+        gF=1.-smoothstep(25.,110.,dist);
+        vec4 d1=texture2D(uGrain,vW.xz*.42), d2=texture2D(uGrain,vW.xz*.071+.3), d3=texture2D(uGrain,vW.xz*.013);
+        float asp=mix(1.,d1.r*2.05,.55*gF), sto=mix(1.,texture2D(uGrain,vW.xz*.36).g*1.9,.85*gF), gra=mix(1.,(d1.b*1.6+d2.b*1.5),.75*gF);
+        float rest=max(0.,1.-gM.r-gM.g-gM.b);
+        float macro=.86+.28*d3.a;
+        diffuseColor.rgb*=(gM.r*asp+gM.g*sto+gM.b*gra+rest*mix(1.,d1.r*2.,.35*gF))*macro*.74;`)
+        .replace('#include <normal_fragment_maps>', `
+        vec3 sn=texture2D(uStoneN,vW.xz*.36).xyz*2.-1.;
+        vec3 wn=normalize(vec3(sn.x,0.,sn.y));
+        normal=normalize(normal+(viewMatrix*vec4(sn.x,0.,sn.y,0.)).xyz*gM.g*gF*.8);`);
+    };
+    return m;
+  }
+
+  private overviewRect(t: HeightTile, w: number, h: number, x: number, z: number) {
+    return new THREE.Vector4((t.x0 - x) / w, (t.z0 - z) / h, t.size / w, t.size / h);
+  }
+
+  /** Dettaglio alto solo attorno al giocatore: maglia da 1 m e ortofoto a 12 cm. */
+  update(x: number, z: number, radius: number) {
+    for (const s of this.tiles) {
+      const c = s.t.size / 2, d = Math.max(Math.abs(s.t.x0 + c - x), Math.abs(s.t.z0 + c - z)) - c;
+      const want = d < radius;
+      if (want && s.mesh.geometry === s.far) {
+        s.near ??= tileGeometry(s.t, NEAR, this.idx.near);
+        s.mesh.geometry = s.near;
+      } else if (d > radius + 60 && s.mesh.geometry !== s.far) s.mesh.geometry = s.far;
+      if (want && s.hi === 0) void this.sharpen(s);
+      else if (d > radius + 260 && s.hi === 2) this.blur(s);
+    }
+  }
+
+  private async sharpen(s: Tile) {
+    s.hi = 1;
+    const n = `${s.t.ix}_${s.t.iz}`;
+    s.tex = await Promise.all([texture(`ground/${n}.webp`), texture(`ground/${n}_m.webp`, false)]);
+    const u = s.mesh.material.userData.u;
+    s.mesh.material.map = s.tex[0];
+    u.uMask.value = s.tex[1];
+    u.uRect.value.set(0, 0, 1, 1);
+    s.hi = 2;
+  }
+
+  private blur(s: Tile) {
+    const a = this.meta.area, o = this.meta.origin, u = s.mesh.material.userData.u;
+    s.mesh.material.map = this.overview;
+    u.uMask.value = this.overviewMask;
+    u.uRect.value.copy(this.overviewRect(s.t, a.eMax - a.eMin, a.nMax - a.nMin, a.eMin - o.e, -(a.nMax - o.n)));
+    s.tex.forEach((t) => { t.dispose(); (t.image as ImageBitmap).close(); });
+    s.tex = [];
+    s.hi = 0;
+  }
+
+  get pending() { return this.tiles.some((t) => t.hi === 1); }
+}

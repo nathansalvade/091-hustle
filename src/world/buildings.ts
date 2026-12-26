@@ -1,0 +1,116 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buffer, texture, type WorldMeta } from './data';
+import type { Detail } from './detail';
+import { Windows } from './windows';
+
+const loader = new GLTFLoader();
+const parse = async (p: string) => (await loader.parseAsync(await buffer(p), '')).scene;
+
+export interface Solid { positions: Float32Array; indices: Uint32Array }
+
+/** Vertici in coordinate mondo per la fisica, dalla stessa geometria che si vede. */
+export function solidOf(m: THREE.Mesh): Solid {
+  m.updateWorldMatrix(true, false);
+  const p = m.geometry.getAttribute('position'), v = new THREE.Vector3(), out = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).toArray(out, i * 3);
+  return { positions: out, indices: Uint32Array.from(m.geometry.getIndex()!.array) };
+}
+
+export class Buildings {
+  readonly group = new THREE.Group();
+  readonly far = new THREE.Group();
+  readonly solids: Solid[] = [];
+  readonly windows = new Windows();
+  private readonly walls: THREE.Material;
+  private readonly roofs: THREE.Material;
+
+  constructor(private readonly meta: WorldMeta, d: Detail, overview: THREE.Texture) {
+    this.walls = this.wallMaterial(d);
+    this.roofs = this.roofMaterial(overview);
+    this.group.add(this.windows.group);
+  }
+
+  async load() {
+    await Promise.all(this.meta.tiles.map(async ([ix, iz]) => {
+      const [scene, win] = await Promise.all([parse(`buildings/${ix}_${iz}.glb`), buffer(`buildings/${ix}_${iz}.win`)]);
+      for (const m of [...scene.children] as THREE.Mesh[]) {
+        m.material = m.name === 'walls' ? this.walls : this.roofs;
+        m.castShadow = m.receiveShadow = true;
+        this.group.add(m);
+        this.solids.push(solidOf(m));
+      }
+      this.windows.add(win, (ix + 0.5) * this.meta.tileSize, -(iz + 0.5) * this.meta.tileSize);
+    }));
+  }
+
+  /** Versante e montagne: solo da vedere, fuori dall'area percorribile. */
+  async loadFar() {
+    const [scene, near, hor] = await Promise.all([parse('surroundings.glb'), texture('surroundings.webp'), texture('horizon.webp')]);
+    for (const m of [...scene.children] as THREE.Mesh[]) {
+      const building = m.name === 'walls' || m.name === 'roofs';
+      m.material = building
+        ? new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness: 0.95 })
+        : new THREE.MeshStandardMaterial({ map: m.name === 'near' ? near : hor, roughness: 1, envMapIntensity: 0.7 });
+      this.far.add(m);
+    }
+    return this.far;
+  }
+
+  private wallMaterial(d: Detail) {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { uGrain: { value: d.grain }, uStoneN: { value: d.normal } });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 uv; varying vec2 vF; varying vec3 vW;'.replace('attribute vec2 uv; ', ''))
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvF=uv; vW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vF; varying vec3 vW; uniform sampler2D uGrain,uStoneN; float gStone;')
+        .replace('#include <color_fragment>', `
+          diffuseColor.rgb*=vColor.rgb;
+          float stone=1.-step(.25,vColor.a), modern=step(.75,vColor.a);
+          float fd=1.-smoothstep(20.,90.,length(vW-cameraPosition));
+          vec4 g1=texture2D(uGrain,vF*vec2(.31,.31)), g2=texture2D(uGrain,vF*vec2(.05,.023)+.4);
+          float plaster=mix(1.,.80+g1.r*.36,.7*fd)*(.86+.26*g2.a);
+          // zoccolo piu' scuro e umidita' alla base, tipici degli intonaci lombardi
+          float plinth=1.-smoothstep(.62,.68,vF.y); plaster*=mix(1.,.72,plinth*(1.-modern))*mix(1.,.82+.18*smoothstep(0.,2.2,vF.y+g2.a),1.);
+          vec4 rs=texture2D(uGrain,vF*vec2(.115,.17));
+          vec3 rubble=vec3(.62,.58,.52)*(.42+1.05*rs.g)*(.8+.4*g2.a);
+          gStone=stone*(.4+.6*fd);
+          diffuseColor.rgb=mix(diffuseColor.rgb*plaster,rubble*(diffuseColor.rgb*2.6),stone);`)
+        .replace('#include <normal_fragment_maps>', `
+          vec2 sn=(texture2D(uStoneN,vF*vec2(.115,.17)).xy*2.-1.)*gStone;
+          vec3 T=normalize(cross(vec3(0.,1.,0.),inverseTransformDirection(normal,viewMatrix)));
+          normal=normalize(normal+(viewMatrix*vec4(T*sn.x+vec3(0.,1.,0.)*sn.y,0.)).xyz*.9);`);
+    };
+    return m;
+  }
+
+  private roofMaterial(overview: THREE.Texture) {
+    const a = this.meta.area, o = this.meta.origin;
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, {
+        uO: { value: overview },
+        uR: { value: new THREE.Vector4(a.eMin - o.e, -(a.nMax - o.n), a.eMax - a.eMin, a.nMax - a.nMin) },
+      });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW,vWN;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz; vWN=normalize(mat3(modelMatrix)*normal);');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW,vWN; uniform sampler2D uO; uniform vec4 uR; float gB; vec3 gA;')
+        .replace('#include <color_fragment>', `
+          vec2 ruv=(vW.xz-uR.xy)/uR.zw;
+          vec3 ph=texture2D(uO,ruv).rgb;
+          float inside=step(0.,ruv.x)*step(ruv.x,1.)*step(0.,ruv.y)*step(ruv.y,1.);
+          vec3 avg=vColor.rgb;
+          vec3 col=mix(avg,ph,.72*inside);
+          vec3 wn=normalize(vWN); wn*=sign(wn.y+1e-4);
+          vec2 slope=normalize(wn.xz+vec2(1e-5,0.)); vec2 across=vec2(-slope.y,slope.x);
+          float fd=1.-smoothstep(18.,75.,length(vW-cameraPosition)); float tile=vColor.a*smoothstep(.02,.12,length(wn.xz));
+          float w=dot(vW.xz,across)*6.2832/.21; float r=dot(vW.xz,slope)/.33;
+          gB=cos(w)*tile*fd; gA=vec3(across.x,0.,across.y);
+          float below=1.-step(0.,dot(cameraPosition-vW,wn)); tile*=1.-below; gB*=1.-below; col=mix(col,vec3(.16,.105,.07),below);
+          col*=1.+tile*fd*(.20*sin(w)-.28*smoothstep(.86,1.,fract(r)));
+          diffuseColor.rgb*=col;`)
+        .replace('#include <normal_fragment_maps>', 'normal=normalize(normal-(viewMatrix*vec4(gA,0.)).xyz*gB*.55);');
+    };
+    return m;
+  }
+}
