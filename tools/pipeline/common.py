@@ -63,3 +63,12 @@ def dtm(pad=100):
         a = mosaic("swissalti3d_*_0.5_*.tif", b)[0].astype(np.float32)
         np.save(f, a)
     return Grid(a, b[0], b[3], 0.5)
+
+
+def game_ground():
+    """La stessa superficie del gioco: nodi ogni metro, interpolazione bilineare. Serve per posare gli oggetti."""
+    d = dtm()
+    fine = Grid(np.load(CACHE / "ground.npy"), d.e0, d.n1, d.res)
+    e, n = np.arange(AREA["eMin"] - 1, AREA["eMax"] + 2), np.arange(AREA["nMax"] + 1, AREA["nMin"] - 2, -1)
+    E, N = np.meshgrid(e, n)
+    return Grid(fine(E, N), e[0] - 0.5, n[0] + 0.5, 1.0)

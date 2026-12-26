@@ -10,6 +10,7 @@ def write(path, meshes):
     blob, views, acc, nodes, gms = bytearray(), [], [], [], []
 
     def add(a, comp, typ, norm=False, target=34962, bounds=False):
+        a = np.ascontiguousarray(a)
         while len(blob) % 4:
             blob.append(0)
         views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes, "target": target})
@@ -36,7 +37,7 @@ def write(path, meshes):
         n[:, :3] = np.round(m["normal"] * 127)
         at = {"POSITION": add_pos(add, q), "NORMAL": add(n, 5120, "VEC3", True)}
         if "color" in m:
-            at["COLOR_0"] = add(m["color"].astype(np.uint8), 5121, "VEC4", True)
+            at["COLOR_0"] = add(linear(m["color"]), 5121, "VEC4", True)
         if "uv" in m:
             at["TEXCOORD_0"] = add(m["uv"].astype(np.float32), 5126, "VEC2")
         big = len(p) > 65535
@@ -61,6 +62,13 @@ def write(path, meshes):
         if nodes:
             body += struct.pack("<II", len(blob), 0x004E4942) + bytes(blob)
         f.write(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
+
+
+def linear(c):
+    """glTF vuole i colori dei vertici in spazio lineare; i nostri sono sRGB. L'alfa non cambia."""
+    c = np.asarray(c, dtype=np.float64) / 255
+    rgb = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    return np.round(np.concatenate([rgb[:, :3], c[:, 3:]], 1) * 255).astype(np.uint8)
 
 
 def add_pos(add, q):
