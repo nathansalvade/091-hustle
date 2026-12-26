@@ -20,7 +20,12 @@ function handle(request) {
 async function selfTest(win) {
   const out = process.env.COLLAUDO_DIR || app.getPath('temp');
   const fail = (m) => { fs.writeFileSync(path.join(out, 'collaudo.json'), JSON.stringify({ ok: false, errore: m })); console.error(`COLLAUDO FALLITO: ${m}`); app.exit(1); };
+  const t0 = Date.now();
+  const stato = (m) => console.log(`[collaudo ${Math.round((Date.now() - t0) / 1000)} s] ${m}`);
   setTimeout(() => fail('tempo scaduto'), 240000);
+  setInterval(() => stato(app.getAppMetrics().map((p) => `${p.type} ${Math.round(p.memory.workingSetSize / 1024)} MB ${Math.round(p.cpu.percentCPUUsage)}%`).join(', ')), 15000);
+  win.webContents.on('render-process-gone', (_e, d) => fail(`processo grafico terminato: ${d.reason}`));
+  stato('pagina caricata');
   try {
     const r = await win.webContents.executeJavaScript(`new Promise((ok, no) => { const t = setInterval(() => {
       const e = document.querySelector('.error'); if (e) { clearInterval(t); no(new Error(e.textContent)); }
