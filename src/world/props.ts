@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buffer, type MapData, type PropsData } from './data';
-import type { HeightMap } from './heights';
 import type { Physics } from '../game/physics';
 import { solidOf } from './buildings';
 
-const paint = (g: THREE.BufferGeometry, color: number, glow = 0) => {
+export const paint = (g: THREE.BufferGeometry, color: number, glow = 0) => {
   const n = g.index ? g.toNonIndexed() : g, c = new THREE.Color(color), k = n.getAttribute('position').count, a = new Float32Array(k * 4);
   for (let i = 0; i < k; i++) a.set([c.r, c.g, c.b, glow], i * 4);
   n.deleteAttribute('uv');
@@ -40,7 +39,7 @@ export class Props {
   private readonly lights: THREE.PointLight[] = [];
   private readonly mat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
 
-  constructor(private readonly heights: HeightMap, private readonly ph: Physics) {
+  constructor(private readonly ph: Physics) {
     this.mat.onBeforeCompile = (s) => {
       s.uniforms.uNight = this.night;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; varying vec4 vC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC=aCol;');
@@ -85,19 +84,11 @@ export class Props {
       g.rotateY(-Math.atan2(b[2] - a[2], b[0] - a[0])); g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + lift + h / 2, (a[2] + b[2]) / 2);
       parts.push(g);
     };
-    for (const w of p.walls) for (let i = 1; i < w.p.length; i++) {
+    for (const w of p.walls.filter((k) => !k.p.every(([x, , z]) => x > 429 && x < 438 && z > -353 && z < -333))) for (let i = 1; i < w.p.length; i++) {
       const [a, b] = [w.p[i - 1], w.p[i]], y0 = Math.min(a[1], b[1]) - 0.5, y1 = Math.max(a[1], b[1]) + w.h;
       if (w.k === 'fence' || w.k === 'guard_rail') { seg(a, b, 0.05, 0.05, w.h - 0.05, 0x4a4f52); seg(a, b, 0.04, 0.04, w.h * 0.5, 0x4a4f52); parts.push(cyl(0.03, 0.03, w.h, a[0], a[1], a[2], 0x4a4f52, 0, 6)); }
       else seg(a, b, w.h + 0.6, w.k === 'hedge' ? 0.8 : 0.35, -0.6, w.k === 'hedge' ? 0x3c5a2c : 0xb5ab9a);
       this.ph.wall([a[0], a[2]], [b[0], b[2]], y0, y1, w.k === 'hedge' ? 0.8 : 0.3);
-    }
-    for (const r of p.rails) for (const side of [-0.7175, 0.7175]) for (let i = 1; i < r.length; i++) {
-      const [ax, az] = r[i - 1], [bx, bz] = r[i], l = Math.hypot(bx - ax, bz - az), nx = (-(bz - az) / l) * side, nz = ((bx - ax) / l) * side, n = Math.max(1, Math.ceil(l / 4));
-      for (let k = 0; k < n; k++) {
-        const at = (t: number): [number, number, number] | null => { const x = ax + (bx - ax) * t + nx, z = az + (bz - az) * t + nz, y = this.heights.at(x, z); return y === null ? null : [x, y, z]; };
-        const a = at(k / n), b = at((k + 1) / n);
-        if (a && b) seg(a, b, 0.14, 0.07, 0, 0x6d6a68);
-      }
     }
     if (parts.length) this.static(mergeGeometries(parts), false);
     const deckY = map.lakeY + 1.05;

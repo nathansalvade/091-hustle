@@ -63,10 +63,11 @@ Se il gioco va a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
 
 | Elemento | Fedele ai dati | Approssimato |
 |---|---|---|
-| Terreno e rive | Quote swissALTI3D (0,5 m, nel gioco a 1 m), riva del lago | Fondale; sotto i ponti c'è un terrapieno |
+| Terreno e rive | Quote swissALTI3D (0,5 m, nel gioco a 1 m), riva del lago | Fondale; sotto i ponti c'è un terrapieno, salvo il cavalcavia sui binari |
 | Edifici | Pianta, altezza, forma e colore dei tetti | Colore dei muri, finestre, persiane, balconi, porte, vetrine |
 | Portici di Piazza Grande | Facciate su cui si trovano | Forma e passo degli archi, profondità (3,5 m) |
 | Torre civica e castello | Volume e altezza | Pietra, orologio, cella campanaria, feritoie: da foto libere |
+| Stazione | Posizione e ingombri da ortofoto, rilievo e OSM; torri, arcate, tetti, pensiline, tracciato dei binari, passerella coperta, deposito bici | Interno dell'atrio, arredi, treni, orari; sottopassi chiusi. I marchi sono inventati |
 | Strade | Tracciati, nomi, sensi unici, larghezza per classe | Segnaletica orizzontale, larghezza dei marciapiedi |
 | Suolo | Ortofoto a 10 cm | Auto e ombre rimosse dalle strade, trama dei materiali |
 | Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica; gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |
@@ -99,7 +100,7 @@ npm run dev
 | `npm run desktop` | Gioco in Electron |
 | `npm run lint`, `npm run typecheck`, `npm test` | Controlli della CI |
 | `npm run dist` | Pacchetti per il sistema in uso, in `release/` |
-| `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto (serve Playwright) |
+| `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto, e attraversa la stazione (serve Playwright) |
 | `node tools/shots.mjs shots` | Screenshot di controllo (serve Playwright) |
 
 ### Rigenerare i dati

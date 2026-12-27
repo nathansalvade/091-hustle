@@ -1,4 +1,5 @@
-// Collaudo del percorso: un bot va dalla stazione a Piazza Grande e al castello, a piedi e in auto.
+// Collaudo del percorso: un bot va dalla stazione a Piazza Grande e al castello, a piedi e in auto;
+// un altro attraversa la stazione: gradinata, atrio, marciapiedi 1 e 2/3, cavalcavia.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { preview } from 'vite';
@@ -90,7 +91,40 @@ async function run(mode) {
   console.log(`== ${mode}`, res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'), res.ok ? '' : JSON.stringify(res.trace?.slice(-8)));
   return res.ok && !errors.length;
 }
-const ok = await Promise.all(['piedi', 'auto'].map(run));
+
+async function station() {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 700 } }), errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
+  await page.click('#play');
+  const res = await page.evaluate(() => {
+    const g = window.__gioco, p = g.player, log = []; g.input.lock = () => {};
+    const go = (name, pts, y) => {
+      for (const [x, z] of pts) {
+        let t = 0;
+        while (Math.hypot(x - p.pos.x, z - p.pos.z) > 0.4 && t < 40) { p.yaw = Math.atan2(-(x - p.pos.x), -(z - p.pos.z)); g.input.hold('KeyW', true); g.advance(0.05); t += 0.05; }
+        if (t >= 40) { log.push(`${name}: bloccato a ${p.pos.x.toFixed(1)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(1)} verso ${x},${z}`); return false; }
+      }
+      g.input.hold('KeyW', false); g.advance(0.3);
+      const ok = Math.abs(p.pos.y - y) < 0.15; log.push(`${name}: quota ${p.pos.y.toFixed(2)} (attesa ${y}) ${ok ? 'ok' : 'ERRATA'}`); return ok;
+    };
+    const ok = [
+      go('atrio', [[235.9, -325], [235.75, -329.5], [236.1, -337]], 12.07),
+      go('marciapiede 1', [[236.42, -344.5], [236.5, -348.5]], 12.07),
+      go('marciapiede 2/3', [[215, -350.2], [204.5, -350], [204.5, -361], [212, -360.2], [243, -359.2], [300, -356.2]], 12.15),
+    ];
+    p.place(540.5, 18.2, -322, 0); g.advance(0.5); ok.push(go('cavalcavia', [[539.5, -327], [540.5, -340]], 17.8));
+    // la partenza da dentro l'atrio fino alla piazza
+    p.place(236.1, 12.2, -337, 0); g.advance(0.3); ok.push(go('uscita', [[235.75, -329.5], [235.9, -322]], g.height(235.9, -322)));
+    return { ok: ok.every(Boolean), log };
+  });
+  await page.close();
+  console.log('== stazione', res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'));
+  return res.ok && !errors.length;
+}
+const only = process.argv.slice(2), modes = only.length ? only : ['piedi', 'auto', 'stazione'];
+const ok = await Promise.all(modes.map((m) => (m === 'stazione' ? station() : run(m))));
 await browser.close();
 await server.close();
 process.exit(ok.every(Boolean) ? 0 : 1);

@@ -10,7 +10,7 @@
 | CityGML invece del GDB per gli edifici | Il GDB usa superfici TIN non leggibili da pyogrio; il CityGML ufficiale distingue tetti e muri |
 | Strade dipinte sul terreno, non mesh separate | Non possono finire sotto il suolo |
 | Ortofoto «ripulita» sulle superfici carrabili | Auto e ombre del giorno del volo sostituite dalla mediana locale del colore reale |
-| Ponti dalla quota swissTLM3D | swissALTI3D rimuove gli impalcati; sotto resta un terrapieno |
+| Ponti dalla quota swissTLM3D | swissALTI3D rimuove gli impalcati; sotto resta un terrapieno. Eccezione: il cavalcavia di Via San Vittore, dove passano i binari |
 | Lago dalla zona piatta a 193,396 m di swissALTI3D | Riva precisa a 0,5 m; fondale sintetico, non visibile |
 | Alberi: swissTLM3D, poi cime LiDAR mancanti, poi OSM | Altezza e chioma misurate dal LiDAR (2020) |
 | Dati convertiti in Git LFS (circa 50 MB) | Disponibili anche ad Actions, con cache |
@@ -23,6 +23,10 @@
 | Pausa senza ridisegno | La scena è ferma: si sfoca un solo fotogramma |
 | Dissolvenze con una copia dell'ultimo fotogramma | Non serve disegnare due vedute insieme |
 | electron-updater solo su richiesta | Scarica i blocchi cambiati e verifica l'impronta; la pagina del gioco resta senza rete |
+| Stazione modellata nel codice, terreno spianato al caricamento | I dati generati restano intatti: `railway.ts` tiene le misure, `station.ts` la geometria |
+| Quota dei binari da una mediana per tratti | Il rilievo a 1 m contiene gobbe da traversine e veicoli: seguendolo i binari sembrano storti |
+| Marchi ferroviari e commerciali inventati (`names.ts`) | Niente loghi registrati; stessa lunghezza e formato degli originali. Restano veri i nomi di città, vie e destinazioni |
+| Misure della stazione da ortofoto e DSM, dettagli da foto | Le foto sono solo riferimento visivo: nessuna è inclusa nel gioco |
 
 ## Controllo dell'allineamento
 

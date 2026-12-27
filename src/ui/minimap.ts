@@ -1,3 +1,4 @@
+import { mapLabel } from '../world/names';
 import type { MapData, PropsData, Road, WorldMeta } from '../world/data';
 
 const S = 2; // pixel per metro della mappa prerenderizzata
@@ -53,7 +54,7 @@ export class Minimap {
     this.names(g, roads);
     g.textAlign = 'center'; g.font = 'bold 7px system-ui, sans-serif'; g.lineWidth = 2; g.strokeStyle = '#ffffffdd'; g.fillStyle = '#7a2b1c';
     const seen: string[] = [];
-    for (const [n, x, z] of props.labels) { if (seen.includes(n)) continue; seen.push(n); const t = n.length > 28 ? `${n.slice(0, 26)}…` : n; g.strokeText(t, x, z); g.fillText(t, x, z); }
+    for (const [name, x, z] of props.labels) { const n = mapLabel(name); if (seen.includes(n)) continue; seen.push(n); const t = n.length > 28 ? `${n.slice(0, 26)}…` : n; g.strokeText(t, x, z); g.fillText(t, x, z); }
   }
 
   private names(g: CanvasRenderingContext2D, roads: Road[]) {

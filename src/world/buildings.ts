@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buffer, texture, type WorldMeta } from './data';
 import type { Detail } from './detail';
 import { Windows } from './windows';
+import { cutAll } from './railway';
 
 const loader = new GLTFLoader();
 const parse = async (p: string) => (await loader.parseAsync(await buffer(p), '')).scene;
@@ -37,8 +38,11 @@ export class Buildings {
       for (const m of [...scene.children] as THREE.Mesh[]) {
         m.material = m.name === 'walls' ? this.walls : this.roofs;
         m.castShadow = m.receiveShadow = true;
+        const s = solidOf(m), p = s.positions, at = (i: number): [number, number] => [p[i * 3], p[i * 3 + 2]], keep: number[] = [];
+        for (let i = 0; i < s.indices.length; i += 3) { const t = [...s.indices.subarray(i, i + 3)]; if (!cutAll(t.map(at))) keep.push(...t); }
+        if (keep.length < s.indices.length) { s.indices = Uint32Array.from(keep); m.geometry.setIndex(keep); }
         this.group.add(m);
-        this.solids.push(solidOf(m));
+        this.solids.push(s);
       }
       this.windows.add(win, (ix + 0.5) * this.meta.tileSize, -(iz + 0.5) * this.meta.tileSize);
     }));

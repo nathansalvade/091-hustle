@@ -7,6 +7,7 @@ import { makeWater } from './world/water';
 import { Buildings } from './world/buildings';
 import { Trees } from './world/trees';
 import { Props } from './world/props';
+import { Station } from './world/station';
 import { Physics } from './game/physics';
 import { Input } from './game/input';
 import { Player } from './game/player';
@@ -23,8 +24,8 @@ const QUALITY = {
   alta: { ratio: 2, shadow: 4096, ground: 180, windows: 140, farWindows: 2000, trees: [80, 320] },
 } as const;
 
-/** Partenza: Piazza Stazione, verso il lago. */
-const START = { x: 184, z: -318, yaw: Math.PI * 0.92, hour: 10.5 };
+/** Partenza: Piazza Stazione, davanti alla facciata. */
+const START = { x: 233, z: -314, yaw: 0, hour: 10.5 };
 
 /** Distanza fissa della telecamera in terza persona dall'auto, in metri. */
 const CAR_DISTANCE = 7;
@@ -55,12 +56,14 @@ async function main() {
   const far = await step(buildings.loadFar());
   const trees = new Trees();
   await step(trees.load());
-  const props = new Props(terrain.heights, ph);
+  const props = new Props(ph);
   props.build(propsData, map);
   await step(props.markings());
+  const station = await step(new Station(detail, ph), 0.04);
+  props.lamps.push(...station.lamps);
   const water = makeWater(map.lakeY, detail);
   const sky = new Sky(renderer, scene, q.shadow);
-  scene.add(terrain.group, buildings.group, far, trees.group, props.group, water.mesh);
+  scene.add(terrain.group, buildings.group, far, trees.group, props.group, station.group, water.mesh);
   for (const m of far.children as THREE.Mesh[]) if (m.name === 'near' || m.name === 'horizon') { const c = new THREE.Mesh(m.geometry, m.material); c.position.copy(m.position); c.scale.copy(m.scale); sky.addToReflections(c); }
 
   terrain.heights.all().forEach((t) => ph.heightfield(t));
@@ -155,7 +158,11 @@ async function main() {
     if (act.view) first = !first;
     if (act.time) hour = (hour + 1) % 24;
     if (act.use) { if (car) leave(); else enter(); }
-    if (act.reset && car) car.upright(car.position.x, Math.max(height(car.position.x, car.position.z), car.position.y - 1), car.position.z, car.yaw);
+    if (act.reset && car) {
+      // marciapiedi e ponti stanno sopra il terreno: conta la superficie sotto l'auto
+      const p = car.position, drop = ph.ray({ x: p.x, y: p.y + 0.6, z: p.z }, { x: 0, y: -1, z: 0 }, 4, car.body);
+      car.upright(p.x, Math.max(height(p.x, p.z), drop === null ? p.y - 1 : p.y + 0.6 - drop), p.z, car.yaw);
+    }
     if (menu.settings.dayMinutes) hour = (hour + (dt * 24) / (menu.settings.dayMinutes * 60)) % 24;
     pitch = Math.max(-1.2, Math.min(1.35, pitch + act.lookY));
     // direzione nel mondo, a piedi e in auto: la cambiano solo mouse e levetta destra, mai il movimento dell'auto
@@ -217,7 +224,7 @@ async function main() {
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, elapsed);
     terrain.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed;
     buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
-    props.update(c, sky.night); water.time.value = elapsed;
+    props.update(c, sky.night); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed;
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
     if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, 220, dots);
