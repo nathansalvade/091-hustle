@@ -3,6 +3,7 @@ on:
   push:
     tags: ["v*"]
     branches: ["release/**"] # prova generale: costruisce e collauda, senza pubblicare
+  workflow_dispatch: # pubblica la versione di package.json da main, creando il tag
 permissions:
   contents: read
 jobs:
@@ -77,7 +78,7 @@ jobs:
           if-no-files-found: error
           retention-days: 5
   pubblica:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: pacchetti
     runs-on: ubuntu-latest
     permissions:
@@ -90,10 +91,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag="v$(node -p "require('./package.json').version")"
           cd pacchetti
           rm -f collaudo*
           test "$(ls *.exe *.dmg | wc -l)" -eq 3
           sha256sum *.exe *.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" *.exe *.dmg SHA256SUMS.txt --verify-tag \
-            --title "Locarno 3D $GITHUB_REF_NAME" --notes-file "../docs/note/$GITHUB_REF_NAME.md"
+          # --target crea il tag se non esiste ancora
+          gh release create "$tag" *.exe *.dmg SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "Locarno 3D $tag" --notes-file "../docs/note/$tag.md"
