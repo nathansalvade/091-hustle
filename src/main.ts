@@ -12,7 +12,9 @@ import { Input } from './game/input';
 import { Player } from './game/player';
 import { Car } from './game/car';
 import { Sound } from './game/audio';
-import { Hud, type Settings } from './ui/hud';
+import { Hud } from './ui/hud';
+import { Menu, type Settings } from './ui/menu';
+import { Dissolve, Tour, type View } from './ui/tour';
 import { distanceTo, Minimap, streetAt } from './ui/minimap';
 
 const QUALITY = {
@@ -22,11 +24,14 @@ const QUALITY = {
 } as const;
 
 /** Partenza: Piazza Stazione, verso il lago. */
-const START = { x: 184, z: -318, yaw: Math.PI * 0.92 };
+const START = { x: 184, z: -318, yaw: Math.PI * 0.92, hour: 10.5 };
+
+/** Distanza fissa della telecamera in terza persona dall'auto, in metri. */
+const CAR_DISTANCE = 7;
 
 async function main() {
-  const hud = new Hud(), canvas = document.querySelector<HTMLCanvasElement>('#view')!, sound = new Sound();
-  let q = QUALITY[hud.settings.quality];
+  const canvas = document.querySelector<HTMLCanvasElement>('#view')!, hud = new Hud(), menu = new Menu(), veil = new Dissolve(canvas), tour = new Tour(), sound = new Sound();
+  let q = QUALITY[menu.settings.quality], still = 0; // fotogrammi ancora da disegnare in pausa
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -34,12 +39,12 @@ async function main() {
   renderer.toneMappingExposure = 0.8;
   setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.12, 30000);
-  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); still = 3; };
   addEventListener('resize', resize);
   resize();
 
   let done = 0;
-  const step = async <T>(p: Promise<T> | T, weight = 0.12) => { const r = await p; done += weight; hud.progress(done); await new Promise((f) => setTimeout(f)); return r; };
+  const step = async <T>(p: Promise<T> | T, weight = 0.12) => { const r = await p; done += weight; menu.progress(done); await new Promise((f) => setTimeout(f)); return r; };
   const [meta, map, propsData, prints] = await step(Promise.all([json<WorldMeta>('world.json'), json<MapData>('map.json'), json<PropsData>('props.json'), json<[number, number][][]>('footprints.json')]));
   const detail = await step(makeDetail());
   const ph = await step(Physics.create());
@@ -77,24 +82,47 @@ async function main() {
   ph.world.step();
 
   const minimap = new Minimap(meta, map, propsData, prints), input = new Input(canvas);
-  let playing = false, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = 10.5, acc = 0, last = performance.now(), camDist = 4, camYawOffset = 0, idle = 0, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100;
-  const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | { eye: THREE.Vector3; at: THREE.Vector3 } };
+  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100;
+  const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
   const apply = (s: Settings) => {
-    q = QUALITY[s.quality]; input.sensitivity = s.sensitivity; sound.setVolume(s.volume);
+    q = QUALITY[s.quality]; input.sensitivity = s.sensitivity; sound.setVolume(s.volume); tour.calm = s.calm;
     sky.setShadow(q.shadow); resize(); trees.update(focus, q.trees[0], q.trees[1], true);
   };
-  const setPlaying = (on: boolean) => { playing = on; input.enabled = on; hud.menu(!on, hour); sound.pause(!on); if (on) { sound.start(); input.lock(); } else { input.unlock(); showMap = false; hud.map(false); } };
-  hud.onPlay = () => setPlaying(true);
-  hud.onChange = apply;
-  hud.onHour = (h) => { hour = h; };
+  const dissolve = (seconds: number) => { draw(0); veil.start(() => terrain.pending, menu.settings.calm ? 0.01 : seconds); };
+  const capture = async () => {
+    // dopo Esc il browser rifiuta il mouse per circa un secondo: si riprova una volta, poi basta un clic
+    if (await input.lock() !== false) return;
+    await new Promise((f) => setTimeout(f, 1300));
+    if (playing && !document.pointerLockElement && await input.lock() === false && playing) hud.note('Fai clic per guidare la visuale col mouse');
+  };
+  const setPlaying = (on: boolean) => {
+    if (on && opening) { dissolve(0.4); view.override = null; opening = false; }
+    playing = on; input.enabled = on; hud.show(on); sound.menu(!on); canvas.classList.toggle('sfocato', !on);
+    if (on) { menu.close(); sound.start(); void capture(); return; }
+    input.unlock(); showMap = false; hud.map(false); pausedAt = performance.now(); still = 1;
+    menu.pause(hour, streetAt(minimap.roads, focus.x, focus.z));
+  };
+  /** Torna all'apertura: la prossima partita ricomincia dalla stazione. */
+  const goHome = () => {
+    dissolve(0.4);
+    car = null; first = false; pitch = 0.12; hour = START.hour; opening = true; canvas.classList.remove('sfocato');
+    cars.forEach((c, i) => { const [x, z, yaw] = spots[i]; if (c.active || Math.hypot(c.position.x - x, c.position.z - z) > 0.5) { c.start(); c.upright(x, height(x, z), z, yaw); } });
+    player.setActive(true); player.place(START.x, height(START.x, START.z) + 0.1, START.z, START.yaw); trees.reveal(null);
+    tour.restart(); view.override = tour.frame(0); menu.home(hour);
+  };
+  menu.onPlay = () => setPlaying(true);
+  menu.onHome = goHome;
+  menu.onChange = (s) => { apply(s); still = 3; };
+  menu.onHour = (h) => { hour = h; if (opening) tour.hour = h; still = 3; };
+  menu.onSound = (k) => sound.ui(k);
   canvas.addEventListener('click', () => { if (playing) input.lock(); });
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing && !navigator.webdriver) setPlaying(false); });
 
   const enter = () => {
     const near = cars.map((c) => [c.position.distanceTo(player.pos), c] as const).sort((x, y) => x[0] - y[0])[0];
     if (!near || near[0] > 3.6) return;
-    car = near[1]; car.start(); player.setActive(false); sound.door(); camYawOffset = 0; pitch = 0.12;
+    car = near[1]; car.start(); player.setActive(false); sound.door();
   };
   const leave = () => {
     if (!car) return;
@@ -107,24 +135,31 @@ async function main() {
       const y = p.y + 1.2 - down;
       const l = Math.hypot(x - p.x, z - p.z), open = ph.ray({ x: p.x, y: p.y + 0.3, z: p.z }, { x: (x - p.x) / l, y: 0, z: (z - p.z) / l }, l, car.body) === null;
       if (!open || !ph.free(x, y + 0.08, z)) continue;
-      player.setActive(true); player.place(x, y + 0.05, z, yw); car = null; sound.door(); return;
+      player.setActive(true); player.place(x, y + 0.05, z); car = null; sound.door(); return;
     }
     hud.note('Non c’è spazio per scendere qui');
   };
 
   const update = (dt: number) => {
     const act = input.read();
-    if (act.pause && (playing || input.padActive)) { setPlaying(!playing); return; }
-    if (!playing) return;
+    if (playing && act.pause) { setPlaying(false); return; }
+    if (!playing) {
+      const m = input.menu;
+      if (Object.values(m).some(Boolean)) menu.device(true);
+      // Esc, P, Start e B tornano indietro di un livello; il primo Esc, che libera il mouse, non deve anche riprendere
+      if (act.pause || m.back) { if (!menu.back() && !opening && performance.now() - pausedAt > 250) setPlaying(true); } else menu.move(m);
+      if (opening && !playing) view.override = tour.frame(dt, veil.busy);
+      return;
+    }
     if (act.map) { showMap = !showMap; hud.map(showMap); }
     if (act.view) first = !first;
     if (act.time) hour = (hour + 1) % 24;
     if (act.use) { if (car) leave(); else enter(); }
     if (act.reset && car) car.upright(car.position.x, Math.max(height(car.position.x, car.position.z), car.position.y - 1), car.position.z, car.yaw);
-    if (hud.settings.dayMinutes) hour = (hour + (dt * 24) / (hud.settings.dayMinutes * 60)) % 24;
+    if (menu.settings.dayMinutes) hour = (hour + (dt * 24) / (menu.settings.dayMinutes * 60)) % 24;
     pitch = Math.max(-1.2, Math.min(1.35, pitch + act.lookY));
-    if (car) { camYawOffset -= act.lookX; idle = act.lookX || act.lookY ? 0 : idle + dt; if (idle > 1.2) { camYawOffset = Math.atan2(Math.sin(camYawOffset), Math.cos(camYawOffset)) * Math.exp(-dt * 2.5); pitch += (0.12 - pitch) * (1 - Math.exp(-dt * 2)); } }
-    else player.yaw -= act.lookX;
+    // direzione nel mondo, a piedi e in auto: la cambiano solo mouse e levetta destra, mai il movimento dell'auto
+    player.yaw -= act.lookX;
     acc = Math.min(acc + dt, 0.1);
     let jump = act.jump;
     while (acc >= Physics.STEP) {
@@ -140,20 +175,26 @@ async function main() {
     for (const c of cars) if (c.active) c.render(alpha, c === car && night > 0.25, c === car && act.brake > 0 && c.speed > 0.3);
     if (car) focus.copy(car.group.position); else player.render(alpha, focus);
 
-    const yw = car ? car.yaw + camYawOffset : player.yaw, head = car ? 1.05 : 1.62;
+    const yw = player.yaw, head = car ? 1.05 : 1.62;
     dir.set(-Math.sin(yw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yw) * Math.cos(pitch));
     at.copy(focus); at.y += head;
     if (first) {
       if (car) eye.set(-0.34, 0.68, 0.1).applyQuaternion(car.group.quaternion).add(car.group.position); else eye.copy(at);
       at.copy(eye).add(dir);
     } else {
-      const want = car ? 6 + Math.min(2.5, Math.abs(car.speed) * 0.07) : 3.6;
+      const want = car ? CAR_DISTANCE : 3.6;
       if (car) at.y += 0.25; else at.addScaledVector(new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)), 0.38);
-      const back = dir.clone().negate(), hit = ph.ray(at, back, want + 0.3, car ? car.body : player.body);
-      const free = Math.max(0.4, hit === null ? want : Math.min(want, hit - 0.25));
+      const back = dir.clone().negate();
+      let room: number;
+      if (car) {
+        room = ph.clearance(at, back, want, car.body);
+        if (back.y < 0) room = Math.min(room, (at.y - map.lakeY - 0.35) / -back.y); // mai sotto il pelo dell'acqua
+      } else { const hit = ph.ray(at, back, want + 0.3, player.body); room = hit === null ? want : hit - 0.25; }
+      const free = Math.max(0.4, Math.min(want, room));
       camDist = free < camDist ? free : camDist + (free - camDist) * (1 - Math.exp(-dt * 5));
       eye.copy(at).addScaledVector(back, camDist);
     }
+    trees.reveal(car ? eye : null, first ? eye : at);
     player.model.g.visible = !car && !first;
     if (car) { headlight.intensity = 260 * night; headlight.position.set(0, 0.35, -2.1).applyQuaternion(car.group.quaternion).add(car.group.position); headlight.target.position.set(0, -0.6, -14).applyQuaternion(car.group.quaternion).add(car.group.position); } else headlight.intensity = 0;
 
@@ -171,7 +212,9 @@ async function main() {
     if (view.override) { eye.copy(view.override.eye); at.copy(view.override.at); }
     camera.position.copy(eye); camera.lookAt(at);
     const c = view.override ? view.override.eye : focus;
-    sky.update(hour, view.override ? view.override.at : focus, elapsed);
+    const lens = view.override?.fov ?? 62;
+    if (camera.fov !== lens) { camera.fov = lens; camera.updateProjectionMatrix(); }
+    sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, elapsed);
     terrain.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed;
     buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
     props.update(c, sky.night); water.time.value = elapsed;
@@ -181,22 +224,23 @@ async function main() {
     if (showMap) minimap.draw(hud.big, focus.x, focus.z, y, 0, dots, true);
   };
 
-  // vista del menu: Piazza Grande dall'alto
-  view.override = { eye: new THREE.Vector3(-60, 62, 95), at: new THREE.Vector3(-215, 8, -55) };
-  const play = hud.onPlay;
-  hud.onPlay = () => { view.override = null; play(); };
-  apply(hud.settings);
-  setPlayingSilently();
-  function setPlayingSilently() { input.enabled = false; }
-  hud.progress(1); hud.ready();
+  view.override = tour.frame(0);
+  apply(menu.settings);
+  menu.progress(1); menu.ready(hour);
+  // nel browser l'audio parte solo dopo un gesto; in Electron subito
+  if (navigator.userAgent.includes('Electron')) sound.start(); else for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => sound.start(), { once: true });
 
   const auto = !new URLSearchParams(location.search).has('manuale');
-  const loop = (now: number) => { const dt = Math.min(0.1, (now - last) / 1000); last = now; update(dt); draw(dt); if (auto) requestAnimationFrame(loop); };
+  const loop = (now: number) => { const dt = Math.min(0.1, (now - last) / 1000); last = now; update(dt);
+    // in pausa la scena e' ferma: si ridisegna solo se cambia qualcosa
+    if (playing || opening || still > 0 || terrain.pending) { if (terrain.pending) still = 2; else still--; draw(playing || opening ? dt : 0); }
+    if (opening && tour.due && !veil.busy) { veil.start(() => terrain.pending, menu.settings.calm ? 0.01 : 1.8); tour.next(); }
+    if (auto) requestAnimationFrame(loop); };
   if (auto) requestAnimationFrame(loop);
 
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
-    THREE, renderer, scene, player, cars, ph, input, trees, height, terrain, view,
+    THREE, renderer, scene, camera, player, cars, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
     get car() { return car; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },

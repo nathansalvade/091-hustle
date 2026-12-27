@@ -9,6 +9,8 @@ export class Physics {
   readonly world: RAPIER.World;
   readonly ground: RAPIER.RigidBody;
   static readonly STEP = 1 / 60;
+  /** Ostacoli che non fermano la telecamera dell'auto: sottili (tronchi, pali) o invisibili (limite del lago). */
+  private readonly thin = new Set<number>();
 
   static async create() { await RAPIER.init(); return new Physics(); }
 
@@ -29,23 +31,40 @@ export class Physics {
   mesh(s: Solid) { this.add(RAPIER.ColliderDesc.trimesh(s.positions, s.indices)); }
 
   cylinder(x: number, y: number, z: number, r: number, h: number) {
-    this.add(RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z));
+    const c = this.add(RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z));
+    if (r <= 0.5) this.thin.add(c.handle);
   }
 
   box(x: number, y: number, z: number, hx: number, hy: number, hz: number, yaw = 0) {
-    this.add(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }));
+    return this.add(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }));
   }
 
-  /** Parete tra due punti, spessa `t`, da y0 a y1. */
-  wall(a: readonly [number, number], b: readonly [number, number], y0: number, y1: number, t: number) {
+  /** Parete tra due punti, spessa `t`, da y0 a y1. `unseen`: ferma chi gioca ma non la telecamera dell'auto. */
+  wall(a: readonly [number, number], b: readonly [number, number], y0: number, y1: number, t: number, unseen = false) {
     const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
-    if (l > 0.01) this.box((a[0] + b[0]) / 2, (y0 + y1) / 2, (a[1] + b[1]) / 2, l / 2 + t / 2, (y1 - y0) / 2, t / 2, -Math.atan2(dz, dx));
+    if (l < 0.01) return;
+    const c = this.box((a[0] + b[0]) / 2, (y0 + y1) / 2, (a[1] + b[1]) / 2, l / 2 + t / 2, (y1 - y0) / 2, t / 2, -Math.atan2(dz, dx));
+    if (unseen) this.thin.add(c.handle);
   }
 
   /** Distanza libera lungo una direzione (per telecamera e punti di uscita). */
   ray(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number, skip?: RAPIER.RigidBody): number | null {
     const hit = this.world.castRay(new RAPIER.Ray(o, d), max, true, undefined, undefined, undefined, skip);
     return hit ? hit.timeOfImpact : null;
+  }
+
+  /**
+   * Quanto puo' arretrare la telecamera da `o` lungo `d` senza entrare in muri, tetti o terreno: una sfera, non un raggio,
+   * cosi' nemmeno i bordi dell'inquadratura attraversano le pareti radenti.
+   */
+  clearance(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number, skip?: RAPIER.RigidBody): number {
+    const seen = (c: RAPIER.Collider) => !this.thin.has(c.handle), none = { x: 0, y: 0, z: 0, w: 1 };
+    for (const r of [0.3, 0.12]) {
+      const hit = this.world.castShape(o, none, d, new RAPIER.Ball(r), 0, max, true, undefined, undefined, undefined, skip, seen);
+      if (!hit) return max;
+      if (hit.time_of_impact > 0) return hit.time_of_impact;
+    }
+    return 0; // il punto di partenza tocca gia' una parete
   }
 
   /** Vero se una capsula in piedi ci sta senza toccare nulla. */

@@ -2,11 +2,13 @@ const { app, BrowserWindow, protocol, net, shell, session } = require('electron'
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const aggiornamenti = require('./aggiorna.cjs');
 
 // I file del gioco si servono da app://gioco/: nessun server e nessuna connessione a internet.
 const ROOT = path.join(__dirname, '..', 'dist');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.commandLine.appendSwitch('force_high_performance_gpu');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required'); // il lago si sente gia' nel menu
 const smoke = process.argv.includes('--collaudo');
 if (smoke) { app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('enable-unsafe-swiftshader'); }
 
@@ -48,12 +50,13 @@ async function selfTest(win) {
 
 app.whenReady().then(() => {
   protocol.handle('app', handle);
+  aggiornamenti.registra();
   session.defaultSession.setPermissionRequestHandler((_w, p, done) => done(p === 'pointerLock' || p === 'fullscreen'));
-  // garanzia: il gioco non esce mai in rete
+  // garanzia: la pagina del gioco non esce mai in rete; solo «Aggiorna» contatta GitHub, da una sessione separata
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_d, done) => done({ cancel: true }));
   const win = new BrowserWindow({
     width: 1440, height: 860, minWidth: 900, minHeight: 600, backgroundColor: '#0e1a22', title: 'Locarno 3D', autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: !smoke },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: !smoke },
   });
   win.removeMenu?.();
   win.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); } });

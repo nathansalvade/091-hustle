@@ -16,26 +16,4 @@ p, h1, h2 { margin: 0; }
 #gear { font-style: normal; font-weight: 700; border: 2px solid; border-radius: 6px; padding: 0 8px; }
 #credit { position: absolute; right: 24px; bottom: 14px; font-size: 12px; opacity: .85; }
 #big { position: fixed; inset: 0; width: 100%; height: 100%; }
-#menu { position: fixed; inset: 0; padding: clamp(24px, 7vh, 80px) clamp(24px, 6vw, 100px); overflow: auto; background: linear-gradient(90deg, #0d1c26f0 0, #0d1c26b0 45%, #0d1c2620 100%); }
-h1 { font-size: clamp(56px, 10vw, 120px); line-height: .95; letter-spacing: -.03em; font-weight: 700; color: #ffd98a; }
-header p { font-size: 20px; margin: 10px 0 34px; }
-nav { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-button { font: inherit; font-size: 20px; color: inherit; background: none; border: 0; border-radius: 8px; padding: 8px 16px; margin-left: -16px; cursor: pointer; text-align: left; }
-button:hover:not(:disabled) { background: #f7f3ea22; }
-button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #ffd98a; outline-offset: 2px; }
-#play { background: #c8372d; margin-left: 0; padding: 12px 30px; font-weight: 700; margin-bottom: 8px; }
-#play:hover:not(:disabled) { background: #dc4a3f; }
-#play:disabled { background: #46555e; cursor: progress; }
-progress { width: 260px; margin-top: 14px; accent-color: #ffd98a; }
-section { margin-top: 26px; max-width: 640px; background: #0d1c26e0; padding: 20px 24px; border-radius: 12px; }
-section h2 { font-size: 22px; margin-bottom: 12px; }
-section p + p { margin-top: 10px; }
-section label { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 7px 0; }
-select, input[type=range] { width: 220px; font: inherit; accent-color: #ffd98a; }
-select { background: #20343f; color: inherit; border: 1px solid #ffffff44; border-radius: 6px; padding: 4px 8px; }
-table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 5px 14px 5px 0; vertical-align: top; }
-.error { color: #ffb4a8; margin-top: 12px; }
 #hint:not(:empty) { background: #12222cd9; padding: 6px 16px; border-radius: 8px; }
-@media (min-width: 1000px) {
-  #menu section { position: absolute; margin: 0; top: clamp(24px, 7vh, 80px); left: 44vw; width: min(50vw, 680px); max-width: none; max-height: calc(100vh - 2 * clamp(24px, 7vh, 80px)); overflow: auto; }
-}

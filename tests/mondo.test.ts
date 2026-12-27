@@ -6,6 +6,7 @@ import { Physics } from '../src/game/physics';
 import { Player } from '../src/game/player';
 import { Car } from '../src/game/car';
 import { sunDirection } from '../src/world/sky';
+import { piuRecente } from '../electron/versione.cjs';
 import { distanceTo, streetAt } from '../src/ui/minimap';
 import type { MapData, PropsData, WorldMeta } from '../src/world/data';
 
@@ -61,6 +62,16 @@ describe('fisica', () => {
     expect(p.pos.z).toBeLessThan(z0 - 4);
     expect(p.pos.z).toBeGreaterThan(z0 - 6);
   });
+  it('la telecamera dell’auto si ferma prima dei muri e ignora tronchi e limiti invisibili', () => {
+    const x = -190, z = -25, y = heights.at(x, z)! + 60, o = { x, y, z }, d = { x: 1, y: 0, z: 0 };
+    ph.cylinder(x + 2, y - 1, z, 0.3, 2);
+    ph.wall([x + 3, z - 4], [x + 3, z + 4], y - 2, y + 2, 0.3, true);
+    ph.world.step();
+    expect(ph.clearance(o, d, 7)).toBe(7);
+    ph.wall([x + 5, z - 4], [x + 5, z + 4], y - 2, y + 2, 0.3);
+    ph.world.step();
+    expect(ph.clearance(o, d, 7)).toBeCloseTo(4.55, 1);
+  });
   it('l’auto accelera in avanti, frena e torna ferma', () => {
     const x = -125, z = -18, c = new Car(ph, x, heights.at(x, z)!, z, Math.PI / 2, new THREE.Vector3(0, 1, 0), 0);
     c.start();
@@ -72,4 +83,11 @@ describe('fisica', () => {
     expect(Math.abs(c.speed)).toBeLessThan(0.5);
   });
   it('ogni parcheggio ha un’auto a terra', () => { for (const [x, y, z] of props.cars) expect(Math.abs(y - heights.at(x, z)!)).toBeLessThan(0.5); });
+});
+
+it('riconosce una versione più recente', () => {
+  expect(piuRecente('v0.1.2', '0.1.1')).toBe(true);
+  expect(piuRecente('v0.10.0', '0.9.9')).toBe(true);
+  expect(piuRecente('v0.1.1', '0.1.1')).toBe(false);
+  expect(piuRecente('v0.1.0', '0.1.1')).toBe(false);
 });

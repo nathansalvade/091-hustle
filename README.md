@@ -7,7 +7,7 @@ Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera)
 
 ## Installare
 
-Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/locarno/releases). Dopo l'installazione il gioco non usa internet.
+Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/locarno/releases). Dopo l'installazione il gioco usa internet solo quando premi **Aggiorna**.
 
 | Computer | File |
 |---|---|
@@ -24,6 +24,15 @@ Le applicazioni non sono firmate con un certificato a pagamento, quindi il siste
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Locarno 3D.app"
 ```
+
+## Aggiornare
+
+Nel menu, in basso a destra, **Aggiorna** controlla se su GitHub c'è una versione più recente.
+
+- **Windows:** il gioco scarica l'aggiornamento, si chiude, si aggiorna e si riapre. Scarica solo le parti cambiate; se non è possibile, scarica il pacchetto intero.
+- **macOS:** si apre la pagina della release, da cui scaricare il nuovo `.dmg`. L'installazione automatica richiederebbe un certificato Apple a pagamento.
+
+La versione 0.1.0 non ha questo tasto: la 0.1.1 va scaricata a mano una volta.
 
 Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256SUMS.txt` nella release.
 
@@ -43,6 +52,10 @@ Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256S
 | Avanzare di un'ora | T | – |
 | Pausa | Esc o P | Start |
 | Schermo intero | F11 | – |
+
+In auto la visuale cambia direzione solo con il mouse o la levetta destra: non segue le curve e non torna da sola dietro l'auto.
+
+Nel menu si usano mouse, frecce e Invio, oppure levetta sinistra e A; Esc o B tornano indietro.
 
 Se il gioco va a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
 
@@ -114,6 +127,7 @@ In `tools/pipeline/config.json` allarga `area` (a multipli di 250 m), aggiungi i
 
 - © swisstopo: swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D ([condizioni](https://www.swisstopo.admin.ch/it/condizioni-generali-dutilizzo-ogd))
 - © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`) restano sotto ODbL.
-- Three.js (MIT), Rapier (Apache 2.0), Electron (MIT)
+- Three.js (MIT), Rapier (Apache 2.0), Electron ed electron-updater (MIT)
+- Caratteri del menu: Bodoni Moda e Jost, SIL Open Font License 1.1 (testi in `public/licenze`)
 
 Le foto di Wikimedia Commons sono servite solo come riferimento visivo e non sono incluse.

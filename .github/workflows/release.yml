@@ -73,6 +73,8 @@ jobs:
           name: pacchetti-${{ matrix.nome }}
           path: |
             release/*.exe
+            release/*.exe.blockmap
+            release/latest.yml
             release/*.dmg
             release/collaudo*
           if-no-files-found: error
@@ -95,8 +97,10 @@ jobs:
           cd pacchetti
           rm -f collaudo*
           test "$(ls *.exe *.dmg | wc -l)" -eq 3
+          # servono al tasto Aggiorna: versione, impronta e mappa dei blocchi per scaricare solo cio' che cambia
+          test -s latest.yml && ls *.exe.blockmap
           sha256sum *.exe *.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
           # --target crea il tag se non esiste ancora
-          gh release create "$tag" *.exe *.dmg SHA256SUMS.txt --target "$GITHUB_SHA" \
+          gh release create "$tag" *.exe *.dmg *.exe.blockmap latest.yml SHA256SUMS.txt --target "$GITHUB_SHA" \
             --title "Locarno 3D $tag" --notes-file "../docs/note/$tag.md"

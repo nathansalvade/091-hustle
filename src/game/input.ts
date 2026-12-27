@@ -8,6 +8,9 @@ export class Input {
   enabled = false;
   padActive = false;
   sensitivity = 1;
+  /** Spostamenti nel menu col gamepad, validi per l'ultimo fotogramma letto. */
+  menu = { up: false, down: false, left: false, right: false, ok: false, back: false };
+  private tilt = [0, 0];
 
   constructor(private readonly el: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -22,7 +25,8 @@ export class Input {
     });
   }
 
-  lock() { void Promise.resolve(this.el.requestPointerLock?.()).catch(() => undefined); }
+  /** Falso se il browser rifiuta la cattura del mouse. */
+  async lock() { try { await this.el.requestPointerLock?.(); return true; } catch { return false; } }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
 
   private pad() { return [...(navigator.getGamepads?.() ?? [])].find((p) => p?.connected && p.mapping === 'standard') ?? null; }
@@ -57,6 +61,9 @@ export class Input {
       lookX: on ? this.dx * 0.0023 * this.sensitivity + ax(2) * 0.045 * this.sensitivity : 0,
       lookY: on ? this.dy * 0.0023 * this.sensitivity + ax(3) * 0.03 * this.sensitivity : 0,
     };
+    const lean = [0, 1].map((i) => Math.sign(ax(i)) * +(Math.abs(ax(i)) > 0.55)), flick = (i: number, s: number) => lean[i] === s && this.tilt[i] !== s;
+    this.menu = { up: edge(12) || flick(1, -1), down: edge(13) || flick(1, 1), left: edge(14) || flick(0, -1), right: edge(15) || flick(0, 1), ok: edge(0), back: edge(1) };
+    this.tilt = lean;
     this.padPrev = p ? p.buttons.map((b) => b.pressed) : [];
     this.pressed.clear();
     this.dx = this.dy = 0;
