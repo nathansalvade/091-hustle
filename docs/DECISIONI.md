@@ -16,6 +16,12 @@
 | Dati convertiti in Git LFS (circa 50 MB) | Disponibili anche ad Actions, con cache |
 | WebGLRenderer senza post-processing | Più fluido su portatili con grafica integrata |
 | Rapier, veicolo a raggi | Guida stabile e semplice |
+| Aderenza delle gomme calcolata in `car.ts`, a Rapier restano le sospensioni | Il modello di Rapier non distingue gomma che rotola e gomma che striscia: senza, niente derapata controllabile |
+| Derapata assistita (controsterzo parziale, limite all'angolo) | Con la tastiera lo sterzo è tutto o niente: senza aiuto ogni derapata finisce in testacoda |
+| Strisce in un unico nastro da 6.000 tratti | Una sola maglia; le più vecchie lasciano il posto alle nuove |
+| Auto e personaggio modellati nel codice | Nessun modello o licenza esterna; forme inventate, nessuna marca |
+| Carrozzeria come superficie unica con vetri, fari e giunti proiettati | Riflessi continui e bordi netti con poche maglie; oltre 50 m un modello più leggero |
+| Passo e corsa da curve dell'analisi del movimento, piede d'appoggio sempre a terra | La lunghezza del passo segue la velocità: i piedi non pattinano |
 | Freno come decelerazione esplicita | I freni del controller di Rapier calano con la velocità: l’auto non si fermava mai del tutto |
 | Suoni sintetizzati | Nessun file o licenza esterna |
 | Visuale in auto con direzione assoluta | La cambia solo chi gioca; distanza fissa di 7 m |

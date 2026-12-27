@@ -12,6 +12,11 @@ import { Physics } from './game/physics';
 import { Input } from './game/input';
 import { Player } from './game/player';
 import { Car } from './game/car';
+import { RIDE } from './game/carmodel';
+import { TYPES, type CarType } from './game/carspec';
+import { Figure } from './game/figure';
+import { sit } from './game/gait';
+import { Skids, Smoke } from './game/tyres';
 import { Sound } from './game/audio';
 import { Hud } from './ui/hud';
 import { Menu, type Settings } from './ui/menu';
@@ -76,9 +81,13 @@ async function main() {
   const slope = (x: number, z: number) => new THREE.Vector3(height(x - 1, z) - height(x + 1, z), 2, height(x, z - 1) - height(x, z + 1)).normalize();
   const player = new Player(ph);
   scene.add(player.model.g);
-  // un'auto pronta accanto alla partenza, le altre nei parcheggi OSM
-  const spots: [number, number, number][] = [[191, -307, 0.35 + Math.PI], ...propsData.cars.map(([x, , z, yaw]) => [x, z, yaw] as [number, number, number])];
-  const cars = spots.map(([x, z, yaw], i) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), i); scene.add(c.group); return c; });
+  // una berlina, una supercar e un SUV pronti accanto alla partenza, le altre auto nei parcheggi OSM
+  const spots: [number, number, number, CarType][] = [[191, -307, 0.35 + Math.PI, 'berlina'], [209.8, -307.2, 1.85, 'supercar'], [219.4, -313.2, 1.85, 'suv'],
+    ...propsData.cars.map(([x, , z, yaw], i) => [x, z, yaw, (['suv', 'berlina', 'berlina', 'suv', 'supercar'] as const)[i % 5]] as [number, number, number, CarType])];
+  const cars = spots.map(([x, z, yaw, type], i) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), i < TYPES.length ? 0 : i, type); scene.add(c.group); return c; });
+  const driver = new Figure(), skids = new Skids(), smoke = new Smoke();
+  driver.g.visible = false;
+  scene.add(skids.mesh, smoke.points);
   const headlight = new THREE.SpotLight(0xfff0d0, 0, 70, 0.52, 0.55, 1.3);
   scene.add(headlight, headlight.target);
   player.place(START.x, height(START.x, START.z) + 0.1, START.z, START.yaw);
@@ -109,7 +118,7 @@ async function main() {
   /** Torna all'apertura: la prossima partita ricomincia dalla stazione. */
   const goHome = () => {
     dissolve(0.4);
-    car = null; first = false; pitch = 0.12; hour = START.hour; opening = true; canvas.classList.remove('sfocato');
+    car = null; driver.g.visible = false; skids.clear(); first = false; pitch = 0.12; hour = START.hour; opening = true; canvas.classList.remove('sfocato');
     cars.forEach((c, i) => { const [x, z, yaw] = spots[i]; if (c.active || Math.hypot(c.position.x - x, c.position.z - z) > 0.5) { c.start(); c.upright(x, height(x, z), z, yaw); } });
     player.setActive(true); player.place(START.x, height(START.x, START.z) + 0.1, START.z, START.yaw); trees.reveal(null);
     tour.restart(); view.override = tour.frame(0); menu.home(hour);
@@ -125,7 +134,7 @@ async function main() {
   const enter = () => {
     const near = cars.map((c) => [c.position.distanceTo(player.pos), c] as const).sort((x, y) => x[0] - y[0])[0];
     if (!near || near[0] > 3.6) return;
-    car = near[1]; car.start(); player.setActive(false); sound.door();
+    car = near[1]; car.start(); car.model.driver.add(driver.g); player.setActive(false); sound.door();
   };
   const leave = () => {
     if (!car) return;
@@ -138,7 +147,7 @@ async function main() {
       const y = p.y + 1.2 - down;
       const l = Math.hypot(x - p.x, z - p.z), open = ph.ray({ x: p.x, y: p.y + 0.3, z: p.z }, { x: (x - p.x) / l, y: 0, z: (z - p.z) / l }, l, car.body) === null;
       if (!open || !ph.free(x, y + 0.08, z)) continue;
-      player.setActive(true); player.place(x, y + 0.05, z); car = null; sound.door(); return;
+      player.setActive(true); player.place(x, y + 0.05, z); car = null; driver.g.visible = false; sound.door(); return;
     }
     hud.note('Non c’è spazio per scendere qui');
   };
@@ -174,19 +183,21 @@ async function main() {
       for (const c of cars) if (c.active) c.step(c === car ? act : null, Physics.STEP);
       if (!car) { player.step({ ...act, jump }, Physics.STEP); jump = false; if (player.stepped) sound.step(act.run); }
       ph.world.step();
-      for (const c of cars) if (c.active) { c.sync(); if (c.impact > 0) sound.crash(c.impact); }
+      for (const c of cars) if (c.active) { c.sync(); if (c.impact > 0) sound.crash(c.impact); for (const t of c.traces) { skids.track(t); smoke.emit(t, Physics.STEP); } }
       if (car && car.position.y < height(car.position.x, car.position.z) - 6) car.upright(car.position.x, height(car.position.x, car.position.z), car.position.z, car.yaw);
       if (!car && player.pos.y < height(player.pos.x, player.pos.z) - 6) player.place(player.pos.x, height(player.pos.x, player.pos.z) + 0.2, player.pos.z);
     }
     const alpha = acc / Physics.STEP, night = sky.night;
-    for (const c of cars) if (c.active) c.render(alpha, c === car && night > 0.25, c === car && act.brake > 0 && c.speed > 0.3);
+    for (const c of cars) if (c.active) c.render(alpha, c === car && night > 0.25, c === car && act.brake > 0 && c.speed > 0.3, c === car);
+    if (car) { driver.g.visible = !first; if (!first) sit(driver, car.steer, car.spec.cabin.y < 0.2 ? 1 : 0); }
+    smoke.update(dt, renderer.domElement.height, 1 - night * 0.8);
     if (car) focus.copy(car.group.position); else player.render(alpha, focus);
 
     const yw = player.yaw, head = car ? 1.05 : 1.62;
     dir.set(-Math.sin(yw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yw) * Math.cos(pitch));
     at.copy(focus); at.y += head;
     if (first) {
-      if (car) eye.set(-0.34, 0.68, 0.1).applyQuaternion(car.group.quaternion).add(car.group.position); else eye.copy(at);
+      if (car) eye.set(...car.spec.eye).setY(car.spec.eye[1] - RIDE).applyQuaternion(car.group.quaternion).add(car.group.position); else eye.copy(at);
       at.copy(eye).add(dir);
     } else {
       const want = car ? CAR_DISTANCE : 3.6;
@@ -211,7 +222,7 @@ async function main() {
     hud.text('street', street); hud.text('clock', `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`);
     const close = !car && cars.some((c) => c.position.distanceTo(player.pos) < 3.6);
     hud.text('hint', close ? (input.padActive ? 'Y: sali in auto' : 'E: sali in auto') : ''); hud.dash(car ? car.speed * 3.6 : null, !!car && car.speed < -0.5);
-    sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: act.handbrake && Math.abs(car.speed) > 4 } : null, horn: act.horn, shore, night });
+    sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: car.skid } : null, horn: act.horn, shore, night });
   };
 
   const draw = (dt: number) => {
@@ -248,7 +259,7 @@ async function main() {
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
     THREE, renderer, scene, camera, player, cars, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
-    get car() { return car; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
+    skids, get car() { return car; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },
   } });

@@ -12,6 +12,7 @@ mkdirSync('shots', { recursive: true });
 
 async function run(mode) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
+  page.setDefaultTimeout(120000); // tre pagine insieme senza scheda grafica: il primo fotogramma puo' tardare
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(url);
@@ -94,6 +95,7 @@ async function run(mode) {
 
 async function station() {
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } }), errors = [];
+  page.setDefaultTimeout(120000);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(url);
   await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });

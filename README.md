@@ -43,7 +43,7 @@ Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256S
 | Muoversi, guidare | W A S D o frecce | Levetta sinistra, RT e LT |
 | Guardarsi intorno | Mouse | Levetta destra |
 | Correre | Maiusc | B |
-| Saltare, freno a mano | Spazio | A |
+| Saltare, freno a mano e derapata | Spazio | A |
 | Salire e scendere dall'auto | E | Y |
 | Prima o terza persona | V | RB |
 | Mappa grande | M | Select |
@@ -54,6 +54,8 @@ Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256S
 | Schermo intero | F11 | – |
 
 In auto la visuale cambia direzione solo con il mouse o la levetta destra: non segue le curve e non torna da sola dietro l'auto.
+
+Vicino alla partenza aspettano una berlina, una supercar e un SUV; le altre auto sono nei parcheggi. Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo, poi rilascialo e resta sul gas. L'auto controsterza un po' da sola; lasciando il gas si raddrizza. Le gomme che strisciano lasciano le tracce nere sull'asfalto.
 
 Nel menu si usano mouse, frecce e Invio, oppure levetta sinistra e A; Esc o B tornano indietro.
 
@@ -73,7 +75,7 @@ Se il gioco va a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
 | Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica; gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |
 | Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
 | Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
-| Auto | – | Modelli generici; una per parcheggio OSM, più una alla stazione |
+| Auto | – | Tre modelli inventati (berlina, supercar, SUV), targhe di fantasia; una per parcheggio OSM, più tre alla stazione |
 
 La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
 
@@ -102,6 +104,7 @@ npm run dev
 | `npm run dist` | Pacchetti per il sistema in uso, in `release/` |
 | `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto, e attraversa la stazione (serve Playwright) |
 | `node tools/shots.mjs shots` | Screenshot di controllo (serve Playwright) |
+| `node tools/garage.mjs shots` | Screenshot di auto, personaggio e derapata (serve Playwright) |
 
 ### Rigenerare i dati
 
