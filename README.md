@@ -124,6 +124,8 @@ In `tools/pipeline/config.json` allarga `area` (a multipli di 250 m), aggiungi i
 
 `main` è stabile, `develop` raccoglie il lavoro, ogni modifica passa da un ramo `feature/…` o `fix/…` e da una pull request. Per un rilascio: ramo `release/x.y.z` (Actions costruisce e collauda i pacchetti), merge in `main`, merge in `develop`. Quando in `main` arriva una versione di `package.json` non ancora uscita, con le sue note in `docs/note/vx.y.z.md`, Actions costruisce, collauda e pubblica da solo; se un collaudo fallisce non esce nulla. Restano validi il tag `vx.y.z` e **Actions → Release → Run workflow**.
 
+Con Claude Code basta scrivere **«Pubblica la versione»** (con il numero, se serve): prepara numero e note, esegue i controlli, apre e unisce la pull request e verifica la release. La procedura è in [.claude/skills/pubblica/SKILL.md](.claude/skills/pubblica/SKILL.md).
+
 ## Dati e licenze
 
 - © swisstopo: swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D ([condizioni](https://www.swisstopo.admin.ch/it/condizioni-generali-dutilizzo-ogd))
