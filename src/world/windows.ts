@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cut } from './railway';
 
 const STRIDE = 32, CAP = 6000;
 const SHUTTERS = [0x4f6b52, 0x7d8a86, 0x5b4636, 0x3d5a48, 0x9a958a, 0x6f3f32].map((c) => new THREE.Color(c));
@@ -125,7 +126,7 @@ export class Windows {
 
   add(raw: ArrayBuffer, x: number, z: number) {
     const v = new DataView(raw), n = raw.byteLength / STRIDE, by = NOM.map(() => [] as number[]);
-    for (let i = 0; i < n; i++) by[v.getUint8(i * STRIDE + 28)].push(i * STRIDE);
+    for (let i = 0; i < n; i++) if (!cut(v.getFloat32(i * STRIDE, true), v.getFloat32(i * STRIDE + 8, true))) by[v.getUint8(i * STRIDE + 28)].push(i * STRIDE);
     this.count += n;
     const m = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3();
     by.forEach((list, t) => {

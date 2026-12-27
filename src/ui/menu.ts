@@ -58,7 +58,7 @@ export class Menu {
       <main id="menu">
         <header><h1>Locarno</h1><p id="sub">Dal vero, a piedi e in auto</p><p id="where"></p></header>
         <nav aria-label="Menu"><ul>
-          ${item('id="play" disabled', 'Caricamento', 'Si parte da Piazza Stazione, verso il lago')}
+          ${item('id="play" disabled', 'Caricamento', 'Si parte da Piazza Stazione, davanti alla stazione')}
           ${item('data-tab="controls"', 'Comandi', 'Tastiera, mouse e gamepad')}
           ${item('data-tab="settings"', 'Impostazioni', 'Grafica, audio, visuale e ora del giorno')}
           ${item('data-tab="about"', 'Dati e licenze', 'Da dove viene la città e chi ringraziare')}
@@ -215,7 +215,7 @@ export class Menu {
   progress(v: number) { el<HTMLProgressElement>('#load').value = v; }
   ready(hour: number) { el('#load').hidden = true; el<HTMLButtonElement>('#play').disabled = false; this.root.classList.add('pronto'); this.home(hour); }
   close() { this.show(null); this.root.hidden = true; (document.activeElement as HTMLElement | null)?.blur(); }
-  home(hour: number) { this.set(false, 'Gioca', 'Si parte da Piazza Stazione, verso il lago', hour); }
+  home(hour: number) { this.set(false, 'Gioca', 'Si parte da Piazza Stazione, davanti alla stazione', hour); }
   pause(hour: number, place: string) {
     el('#where').innerHTML = '<span></span><time></time>';
     el('#where span').textContent = place || 'Locarno'; el('#where time').textContent = clock(hour);

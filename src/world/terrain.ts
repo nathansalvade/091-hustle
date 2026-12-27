@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buffer, texture, type WorldMeta } from './data';
 import { HeightMap, HeightTile } from './heights';
 import type { Detail } from './detail';
+import { gradeTile } from './railway';
 
 const NEAR = 1, FAR = 5; // passo della maglia in metri
 
@@ -37,7 +38,7 @@ function gridIndex(k: number) {
   return new THREE.BufferAttribute(a, 1);
 }
 
-interface Tile { t: HeightTile; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; near?: THREE.BufferGeometry; far: THREE.BufferGeometry; hi: 0 | 1 | 2; tex: THREE.Texture[] }
+interface Tile { t: HeightTile; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; near?: THREE.BufferGeometry; far: THREE.BufferGeometry; hi: 0 | 1 | 2; tex: THREE.Texture[]; graded: boolean }
 
 export class Terrain {
   readonly group = new THREE.Group();
@@ -54,12 +55,13 @@ export class Terrain {
     [this.overview, this.overviewMask] = await Promise.all([texture('overview.webp'), texture('overview_m.webp', false)]);
     await Promise.all(tiles.map(async ([ix, iz]) => {
       const t = new HeightTile(ix, iz, tileSize, new Uint16Array(await buffer(`ground/${ix}_${iz}.bin`)));
+      const graded = gradeTile(t);
       this.heights.add(t);
       const far = tileGeometry(t, FAR, this.idx.far);
       const mesh = new THREE.Mesh(far, this.material(t));
       mesh.receiveShadow = true;
       this.group.add(mesh);
-      this.tiles.push({ t, mesh, far, hi: 0, tex: [] });
+      this.tiles.push({ t, mesh, far, hi: 0, tex: [], graded });
     }));
   }
 
@@ -108,10 +110,12 @@ export class Terrain {
     for (const s of this.tiles) {
       const c = s.t.size / 2, d = Math.max(Math.abs(s.t.x0 + c - x), Math.abs(s.t.z0 + c - z)) - c;
       const want = d < radius;
-      if (want && s.mesh.geometry === s.far) {
+      // attorno ai binari la maglia larga taglierebbe la massicciata: li' il dettaglio arriva prima
+      const fine = radius + (s.graded ? 160 : 0);
+      if (d < fine && s.mesh.geometry === s.far) {
         s.near ??= tileGeometry(s.t, NEAR, this.idx.near);
         s.mesh.geometry = s.near;
-      } else if (d > radius + 60 && s.mesh.geometry !== s.far) s.mesh.geometry = s.far;
+      } else if (d > fine + 60 && s.mesh.geometry !== s.far) s.mesh.geometry = s.far;
       if (want && s.hi === 0) void this.sharpen(s);
       else if (d > radius + 260 && s.hi === 2) this.blur(s);
     }

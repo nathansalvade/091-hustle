@@ -10,6 +10,15 @@ export class HeightTile {
   get z0() { return -(this.iz + 1) * this.size; }
   /** c, r: indici in metri da ovest e da nord, ammessi da -1 a size+1 */
   node(c: number, r: number): number { return this.raw[(r + 1) * this.n + c + 1] / 100 - 20; }
+  /** Corregge le quote nodo per nodo; bordo compreso, cosi' i tasselli continuano a combaciare. Vero se qualcosa e' cambiato. */
+  edit(f: (x: number, z: number, h: number) => number): boolean {
+    let changed = false;
+    for (let r = -1; r <= this.size + 1; r++) for (let c = -1; c <= this.size + 1; c++) {
+      const h = this.node(c, r), k = f(this.x0 + c, this.z0 + r, h);
+      if (k !== h) { this.raw[(r + 1) * this.n + c + 1] = Math.round((k + 20) * 100); changed = true; }
+    }
+    return changed;
+  }
 }
 
 export class HeightMap {
