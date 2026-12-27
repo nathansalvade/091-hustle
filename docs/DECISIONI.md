@@ -20,7 +20,7 @@
 | Derapata assistita (controsterzo parziale, limite all'angolo) | Con la tastiera lo sterzo è tutto o niente: senza aiuto ogni derapata finisce in testacoda |
 | Strisce in un unico nastro da 6.000 tratti | Una sola maglia; le più vecchie lasciano il posto alle nuove |
 | Auto e personaggio modellati nel codice | Nessun modello o licenza esterna; forme inventate, nessuna marca |
-| Volto del personaggio ricavato a occhio da foto di fronte e di profilo | I lineamenti sono misure in `src/game/figure.ts`; le foto non sono usate come texture e non entrano nel repository |
+| Volto del personaggio inventato | Partito da foto di riferimento, poi cambiato in capelli, occhi, naso e mandibola: non ritrae una persona. I lineamenti sono misure in `src/game/figure.ts`; le foto non entrano nel repository |
 | Carrozzeria come superficie unica con vetri, fari e giunti proiettati | Riflessi continui e bordi netti con poche maglie; oltre 50 m un modello più leggero |
 | Passo e corsa da curve dell'analisi del movimento, piede d'appoggio sempre a terra | La lunghezza del passo segue la velocità: i piedi non pattinano |
 | Freno come decelerazione esplicita | I freni del controller di Rapier calano con la velocità: l’auto non si fermava mai del tutto |

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { random } from '../world/detail';
-import { bell, coat, coated, mix, picture, relief, smooth, tube, type Ring } from './shape';
+import { bell, coat, coated, curve, mix, picture, relief, smooth, tube, type Ring } from './shape';
 
 /** Articolazioni in posa di riposo, in metri dai piedi; il personaggio guarda verso -z. */
 const J = { hips: [0, 0.96, 0], spine: [0, 1.09, 0.005], chest: [0, 1.25, 0.01], neck: [0, 1.485, 0.018], head: [0, 1.565, 0.008],
@@ -54,18 +54,22 @@ function fabrics() {
 const SKIN = new THREE.Color(0xc4886b), LIP = new THREE.Color(0xc0776a), HAIR = new THREE.Color(0x4c301f), BROW = new THREE.Color(0x3a281d), HEAD = new THREE.Vector3(0, 1.66, -0.012);
 /** Rasatura: 0 sulla pelle, 1 dove i capelli sono pieni. Fronte squadrata, sfumatura alta su tempie e nuca. */
 const shave = (d: THREE.Vector3) => { const f = smooth(0.15, 0.6, -d.z), s = Math.abs(d.x); return smooth(0, 0.07, d.y - 0.615 * f - 0.1 * bell(s - 0.62, 0.1) * f + 2 * (1 - f)) * smooth(-0.08, 0.6, d.y + 0.22 * smooth(0.2, 0.8, d.z)); };
-/** Quota del bordo della mascella: dal mento sale verso l'angolo sotto l'orecchio, dietro prosegue nella nuca. */
-const jaw = (z: number) => { const s = (0.05 - z) / 0.75; return mix(-0.0725, -0.1155, Math.min(1, (s + Math.sqrt(s * s + 0.012)) / 2)) + 0.034 * smooth(0.05, 0.75, z); };
+/** Quota del bordo della mascella secondo la direzione (1 = davanti, 0 = di lato): quasi piano dal mento all'angolo, poi risale verso la nuca. */
+const jaw = (c: number) => mix(-0.099, -0.1155, Math.max(0, c) ** 2) + 0.004 * smooth(0.3, -0.05, c) + 0.048 * smooth(-0.12, -0.8, c);
+/** Larghezza della mandibola alle varie altezze: resta piena fino all'angolo invece di chiudersi come il cranio. */
+const girth = curve([[-1, 0.2], [-0.95, 0.58], [-0.86, 0.765], [-0.7, 0.855], [-0.45, 0.93], [-0.2, 0.98]]);
 function headPoint(d: THREE.Vector3, out = new THREE.Vector3()) {
   const q = (v: number) => Math.sign(v) * Math.abs(v) ** 0.92; out.set(q(d.x) * 0.0725, q(d.y) * 0.119, q(d.z) * 0.098);
   const f = smooth(0.1, 0.6, -d.z), s = Math.abs(out.x), low = smooth(-0.02, -0.115, out.y);
   // mascella larga e squadrata, nuca che rientra verso il collo
-  out.x *= 1 + 0.15 * bell(out.y + 0.076, 0.023) - 0.045 * bell(out.y + 0.036, 0.018) * f - low * 0.07; if (d.z > 0) out.z *= 1 - low * 0.4; out.y -= f * 0.0135 * smooth(-0.066, -0.112, out.y);
-  // spigolo della mascella, dal mento all'angolo sotto l'orecchio: sopra sporge, sotto rientra
-  const side = smooth(0.42, -0.1, d.z), edge = jaw(d.z), k = 1 + side * (0.03 * bell(out.y - edge - 0.005, 0.008) - 0.12 * smooth(edge + 0.002, edge - 0.014, out.y)); out.x *= k; out.z *= k;
+  out.x *= 1 - 0.045 * bell(out.y + 0.036, 0.018) * f; if (d.z > 0) out.z *= 1 - low * 0.4; out.y -= f * 0.0135 * smooth(-0.066, -0.112, out.y);
+  // mandibola con angolo di circa 105 gradi: ramo quasi verticale sotto l'orecchio, bordo quasi orizzontale fino al mento
+  const m = Math.hypot(d.x, d.z) || 1, c = -d.z / m, side = smooth(-0.5, -0.08, c), full = d.y < -0.2 ? 1 + (Math.max(1, girth(d.y) / Math.max(m, 0.2)) - 1) * side * (1 - smooth(0.5, 1, c)) : 1; out.x *= full; out.z *= full;
+  const edge = jaw(c), ramus = 0.006 + (out.y + 0.1) * 0.1, k = 1 + side * (0.018 * bell(out.y - edge - 0.007, 0.008) - 0.1 * smooth(-0.1, 0.12, c) * smooth(edge + 0.004, edge - 0.012, out.y)); out.x *= k; out.z *= k;
+  out.x *= 1 + 0.045 * smooth(-0.02, -0.05, out.y) * smooth(-0.06, -0.012, out.z) - 0.23 * smooth(-0.022, -0.088, out.y) * smooth(ramus - 0.007, ramus + 0.013, out.z) * smooth(0.085, 0.02, out.z);
   const y = out.y, g = (x: number, cy: number, sx: number, sy: number) => bell(s - x, sx) * bell(y - cy, sy) * f; let z = 0;
   z += g(0.032, 0.03, 0.017, 0.0075) * 0.0058 - g(0.0335, 0.0085, 0.0145, 0.0095) * 0.0125 - g(0, 0.017, 0.009, 0.007) * 0.002; // arcate, orbite, radice del naso
-  z += bell(s, 0.0078) * smooth(0.026, -0.022, y) * smooth(-0.0405, -0.0365, y) * f * 0.0125 + bell(s, 0.0105) * bell(y + 0.029, 0.0062) * f * 0.0085 + bell(s - 0.0158, 0.0048) * bell(y + 0.031, 0.0055) * f * 0.0125 - g(0.0085, -0.0375, 0.004, 0.002) * 0.002; // naso largo, punta tonda, narici
+  z += bell(s, 0.0068) * smooth(0.027, -0.026, y) * smooth(-0.0395, -0.0355, y) * f * 0.0135 + bell(s, 0.0078) * bell(y + 0.0275, 0.006) * f * 0.0062 + bell(s - 0.0118, 0.004) * bell(y + 0.0305, 0.005) * f * 0.0098 - g(0.0085, -0.0375, 0.004, 0.002) * 0.002; // naso dritto e stretto, narici
   z += g(0.05, -0.01, 0.014, 0.011) * 0.0065 - g(0.049, -0.047, 0.012, 0.017) * 0.0085 + g(0, -0.06, 0.03, 0.022) * 0.0045; // zigomi alti, guance asciutte
   const w = smooth(0.031, 0.017, s); // labbra piene, socchiuse
   z += w * f * (bell(y + 0.0525 + 0.0012 * bell(s, 0.004), 0.0038) * 0.0072 + bell(y + 0.0705, 0.0055) * 0.0088 - mouth(s, y) * 0.009) - g(0.0295, -0.0605, 0.004, 0.003) * 0.003 - g(0, -0.044, 0.004, 0.004) * 0.0018;
@@ -86,14 +90,14 @@ function neckPoint(a: number, y: number) {
 }
 /** Pelle di testa e collo in una sola maglia, piu' fitta davanti, dove stanno i lineamenti. */
 function headGeometry() {
-  const U = 230, V = 176, N = 44, pos: number[] = [], col: number[] = [], rm: number[] = [], bone: number[] = [], weight: number[] = [], idx: number[] = [], d = new THREE.Vector3(), q = new THREE.Vector3(), k = new THREE.Color(), tint = (c: THREE.Color | number, t: number) => k.lerp(c instanceof THREE.Color ? c : new THREE.Color(c), t);
+  const U = 290, V = 176, N = 44, pos: number[] = [], col: number[] = [], rm: number[] = [], bone: number[] = [], weight: number[] = [], idx: number[] = [], d = new THREE.Vector3(), q = new THREE.Vector3(), k = new THREE.Color(), tint = (c: THREE.Color | number, t: number) => k.lerp(c instanceof THREE.Color ? c : new THREE.Color(c), t);
   const aim = (a: number, b: number) => headPoint(d.set(Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)), q), turn = (i: number) => { const t = (i % U) / U * 2 - 1; return Math.PI * (0.38 * t + 0.62 * t ** 3); };
   // dove finisce la testa: appena sotto il bordo della mascella
-  const ends = Array.from({ length: U + 1 }, (_, i) => { let lo = 1.6, hi = 3; for (let n = 0; n < 24; n++) { const b = (lo + hi) / 2; aim(turn(i), b); if (q.y > jaw(d.z) - 0.003) lo = b; else hi = b; } return lo; });
+  const ends = Array.from({ length: U + 1 }, (_, i) => { let lo = 1.6, hi = 3; for (let n = 0; n < 24; n++) { const b = (lo + hi) / 2; aim(turn(i), b); if (q.y > jaw(Math.cos(turn(i))) - 0.003) lo = b; else hi = b; } return lo; });
   for (let j = 0; j <= V + N; j++) for (let i = 0; i <= U; i++) {
     const a = turn(i), w0 = Math.min(1, j / V); aim(a, ends[i] * (1.96 * ((w0 - 0.6) ** 3 + 0.216) + 0.4512 * w0)); let to = 0, down = 0;
     if (j > V) { // sottomento: rientra quasi in piano, poi piega nella gola
-      const u = (j - V) / N, start = q.clone().add(HEAD), lean = start.clone().sub(aim(a, ends[i] - 0.03)).sub(HEAD).normalize(), back = smooth(1.55, 2.5, Math.abs(a)), stop = 1.52 + 0.012 * back, foot = neckPoint(a, stop), h = Math.min(1, u / 0.55); to = smooth(0, 1, h);
+      const u = (j - V) / N, start = q.clone().add(HEAD), lean = start.clone().sub(aim(a, ends[i] - 0.03)).sub(HEAD).normalize(), back = smooth(1.5, 1.95, Math.abs(a)), stop = 1.52 + 0.012 * back, foot = neckPoint(a, stop), h = Math.min(1, u / 0.55); to = smooth(0, 1, h);
       if (h < 1) { const D = foot.clone().sub(start), c = h * h * (3 - 2 * h), e = h * (1 - h) ** 2, g = h * h * (h - 1), T = neckPoint(a, stop - 0.004).sub(foot).multiplyScalar(-D.y / 0.004), sink = Math.max(2, 0.05 / Math.hypot(D.x, D.z)), O = new THREE.Vector3(D.x * sink, D.y * 0.1, D.z * sink).lerp(lean.multiplyScalar(D.length()), back); q.copy(start).addScaledVector(D, c).addScaledVector(O, e).addScaledVector(T, g); }
       else q.copy(neckPoint(a, mix(stop, 1.45, (u - 0.55) / 0.45)));
       down = smooth(1.5, 1.455, q.y); q.sub(HEAD);
@@ -101,7 +105,7 @@ function headGeometry() {
     const s = Math.abs(q.x), y = q.y, f = smooth(0.1, 0.6, -d.z), n = noise(d.x * 0.5 + 0.5, d.y * 0.5 + 0.5, 61) - 0.5, h = shave(d) * (1 - to), w = smooth(0.031, 0.024, s) * f * +(j <= V);
     k.copy(SKIN).multiplyScalar(1 + n * 0.05); tint(0xb0654c, f * (bell(s - 0.045, 0.016) * bell(y + 0.018, 0.014) + bell(s, 0.014) * bell(y + 0.028, 0.009)) * 0.3);
     tint(0x774a37, f * bell(s - 0.033, 0.015) * bell(y - 0.008, 0.009) * 0.45); tint(0x6b4635, smooth(-0.045, -0.07, y) * smooth(-0.4, 0.2, -d.z) * (0.12 + n * 0.1)); // occhiaie, ombra di barba
-    tint(0x3a1a12, f * bell(s - 0.0078, 0.0032) * bell(y + 0.0385, 0.0013) * 0.8); tint(LIP, w * smooth(-0.0475 - 0.0015 * bell(s, 0.0035) - s * 0.12, -0.0495 - 0.0015 * bell(s, 0.0035) - s * 0.12, y) * smooth(-0.0785 + s * s * 14, -0.075 + s * s * 14, y) * 0.85); tint(0x2a0f0d, w * mouth(s, y) * 0.95);
+    tint(0x3a1a12, f * bell(s - 0.0062, 0.0026) * bell(y + 0.0375, 0.0013) * 0.8); tint(LIP, w * smooth(-0.0475 - 0.0015 * bell(s, 0.0035) - s * 0.12, -0.0495 - 0.0015 * bell(s, 0.0035) - s * 0.12, y) * smooth(-0.0785 + s * s * 14, -0.075 + s * s * 14, y) * 0.85); tint(0x2a0f0d, w * mouth(s, y) * 0.95);
     tint(BROW, f * smooth(0.01, 0.015, s) * smooth(0.057, 0.05, s) * bell(y - brow(s), 0.0038) * 0.75); tint(HAIR, h * (0.8 + n * 0.3)); k.multiplyScalar(1 - 0.6 * smooth(0.4, 0.62, h));
     pos.push(q.x + HEAD.x, q.y + HEAD.y, q.z + HEAD.z); col.push(k.r, k.g, k.b); rm.push(mix(0.6, 0.4, w * bell(y + 0.063, 0.012)) + h * 0.3, 0);
     bone.push(...(down ? [NAMES.indexOf('neck'), NAMES.indexOf('chest')] : [NAMES.indexOf('head'), NAMES.indexOf('neck')]), 0, 0); weight.push(...(down ? [1 - down, down] : [1 - to, to]), 0, 0);
@@ -116,12 +120,12 @@ const ball = (r: readonly [number, number, number], x: number, y: number, z: num
 function face() {
   const parts: THREE.BufferGeometry[] = [];
   for (const k of [-1, 1]) {
-    const e = new THREE.Vector3(k * 0.0314, HEAD.y + 0.0085, HEAD.z - 0.0705), cap = (rad: number, th: number, c: number, rough: number) => coat(new THREE.SphereGeometry(rad, 24, 8, 0, Math.PI * 2, 0, th).rotateX(-Math.PI / 2).translate(e.x, e.y + 0.0004, e.z), c, rough);
-    parts.push(ball([0.0128, 0.012, 0.012], e.x - k * 0.0008, e.y, e.z, 0xa39890, 0.2), cap(0.0125, 0.52, 0x2b1a10, 0.08), cap(0.0127, 0.22, 0x040303, 0.05));
+    const e = new THREE.Vector3(k * 0.0324, HEAD.y + 0.0085, HEAD.z - 0.0705), cap = (rad: number, th: number, c: number, rough: number) => coat(new THREE.SphereGeometry(rad, 24, 8, 0, Math.PI * 2, 0, th).rotateX(-Math.PI / 2).translate(e.x, e.y + 0.0004, e.z), c, rough);
+    parts.push(ball([0.0128, 0.012, 0.012], e.x - k * 0.0008, e.y, e.z, 0xa39890, 0.2), cap(0.0124, 0.5, 0x20261c, 0.1), cap(0.0125, 0.44, 0x5f6f55, 0.08), cap(0.0127, 0.2, 0x040303, 0.05));
     for (const up of [1, -1]) {
       const p: number[] = [], c: number[] = [], id: number[] = [], N = 30, R = 8, lid = new THREE.Color(up > 0 ? 0xb58063 : 0xbd876c), lash = new THREE.Color(up > 0 ? 0x130b08 : 0x6d4233);
       for (let j = 0; j <= R; j++) for (let i = 0; i <= N; i++) {
-        const u = i / N * 2 - 1, x = u * 0.0158, edge = up * (up > 0 ? 0.0037 : 0.0038) * Math.max(0, 1 - Math.abs(u) ** 2.2) + u * k * 0.0011, y = edge + up * (Math.max(0, j - 1) / (R - 1)) * (up > 0 ? 0.0085 : 0.0055), z = Math.sqrt(Math.max(0, 1 - (x / 0.0186) ** 2 - (y / 0.0138) ** 2));
+        const u = i / N * 2 - 1, x = u * 0.0158, edge = up * (up > 0 ? 0.0044 : 0.0039) * Math.max(0, 1 - Math.abs(u) ** 2.2) - u * k * 0.0004, y = edge + up * (Math.max(0, j - 1) / (R - 1)) * (up > 0 ? 0.0085 : 0.0055), z = Math.sqrt(Math.max(0, 1 - (x / 0.0186) ** 2 - (y / 0.0138) ** 2));
         p.push(e.x + x, e.y + y, e.z - z * (j ? 0.0145 : 0.0122) - 0.0006); const q = lid.clone().lerp(lash, j < 2 ? 1 : 0); c.push(q.r, q.g, q.b);
         if (i < N && j < R) { const a = j * (N + 1) + i, b = a + N + 1; id.push(...(up > 0 ? [a, b, a + 1, a + 1, b, b + 1] : [a, a + 1, b, a + 1, b + 1, b])); }
       }
