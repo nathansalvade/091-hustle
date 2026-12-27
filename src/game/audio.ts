@@ -77,13 +77,13 @@ export class Sound {
     o.connect(g).connect(this.game); o.start(t); o.stop(t + n * 0.13 + 0.1);
   }
 
-  update(dt: number, s: { car: { speed: number; throttle: number; slip: boolean } | null; horn: boolean; shore: number; night: number }) {
+  update(dt: number, s: { car: { speed: number; throttle: number; slip: number } | null; horn: boolean; shore: number; night: number }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, set = (p: AudioParam, v: number, k = 0.08) => p.setTargetAtTime(v, t, k), v = Math.abs(s.car?.speed ?? 0);
     const gears = [0, 7, 13, 20, 28, 99], k = gears.findIndex((g) => v < g) - 1, rpm = s.car ? 0.22 + 0.78 * Math.min(1, (v - gears[k]) / (Math.min(gears[k + 1], 40) - gears[k]) * 0.75 + (k ? 0.25 : 0)) : 0;
     set(this.engine.o.frequency, 28 + rpm * 125); set(this.engine.o2.frequency, 14 + rpm * 62); set(this.engine.f.frequency, 170 + rpm * 700 + (s.car?.throttle ?? 0) * 700);
     set(this.engine.g.gain, s.car ? 0.05 + 0.09 * s.car.throttle + rpm * 0.03 : 0);
-    set(this.wind.gain, Math.min(0.22, v * 0.006)); set(this.skid.gain, s.car?.slip ? 0.16 : 0); set(this.horn.gain, s.car && s.horn ? 1 : 0, 0.01);
+    set(this.wind.gain, Math.min(0.22, v * 0.006)); set(this.skid.gain, 0.2 * (s.car?.slip ?? 0)); set(this.horn.gain, s.car && s.horn ? 1 : 0, 0.01);
     set(this.lake.gain, 0.16 * Math.exp(-s.shore / 45) * (0.75 + 0.25 * Math.sin(t * 0.9)), 0.3);
     this.bird -= dt;
     if (this.bird < 0) { this.bird = 1.5 + Math.random() * 7; if (s.night < 0.4 && !s.car) this.tweet(); }

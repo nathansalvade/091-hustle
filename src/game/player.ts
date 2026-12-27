@@ -1,45 +1,26 @@
 import * as THREE from 'three';
 import { RAPIER, type Physics } from './physics';
 import type { Actions } from './input';
+import { Figure } from './figure';
+import { pose, stride, type Motion } from './gait';
+import { mix } from './shape';
 
 const HALF = 0.55, RAD = 0.3, STAND = HALF + RAD;
-
-function figure() {
-  const g = new THREE.Group(), mat = (c: number, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
-  const skin = mat(0xc99577), shirt = mat(0x2f5f86), jeans = mat(0x2b3040), shoe = mat(0xe8e4da), hair = mat(0x2e2018);
-  const part = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = g) => {
-    const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o;
-  };
-  const torso = part(new THREE.CapsuleGeometry(0.165, 0.34, 6, 14), shirt, 0, 1.2, 0); torso.scale.set(1.15, 1, 0.72);
-  part(new THREE.CapsuleGeometry(0.15, 0.08, 4, 12), jeans, 0, 0.94, 0).scale.set(1.12, 1, 0.8);
-  part(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 10), skin, 0, 1.49, 0);
-  part(new THREE.SphereGeometry(0.115, 18, 14), skin, 0, 1.63, 0).scale.set(0.88, 1.12, 1);
-  part(new THREE.SphereGeometry(0.122, 18, 12, 0, 6.3, 0, 1.75), hair, 0, 1.655, 0.012).scale.set(0.93, 1.05, 1.02);
-  const limb = (x: number, y: number, m: THREE.Material, r: number, a: number, b: number, end: THREE.Material, foot: boolean) => {
-    const top = new THREE.Group(); top.position.set(x, y, 0); g.add(top);
-    part(new THREE.CapsuleGeometry(r, a - r, 4, 10), m, 0, -a / 2, 0, top);
-    const mid = new THREE.Group(); mid.position.y = -a; top.add(mid);
-    part(new THREE.CapsuleGeometry(r * 0.82, b - r, 4, 10), foot ? m : skin, 0, -b / 2, 0, mid);
-    if (foot) part(new THREE.BoxGeometry(0.1, 0.08, 0.26), end, 0, -b - 0.01, -0.05, mid);
-    else part(new THREE.SphereGeometry(0.045, 10, 8), end, 0, -b, 0, mid);
-    return [top, mid] as const;
-  };
-  return { g, arms: [limb(-0.235, 1.4, shirt, 0.052, 0.27, 0.25, skin, false), limb(0.235, 1.4, shirt, 0.052, 0.27, 0.25, skin, false)],
-    legs: [limb(-0.095, 0.9, jeans, 0.075, 0.42, 0.42, shoe, true), limb(0.095, 0.9, jeans, 0.075, 0.42, 0.42, shoe, true)] };
-}
 
 export class Player {
   readonly pos = new THREE.Vector3(); // piedi
   readonly body: RAPIER.RigidBody;
   readonly collider: RAPIER.Collider;
-  readonly model = figure();
+  readonly model = new Figure();
   yaw = 0;
   speed = 0;
   grounded = false;
   stepped = false;
   private vy = 0;
-  private phase = 0;
+  private phase = 0; // cicli di due passi
   private facing = 0;
+  private readonly now: Motion = { phase: 0, speed: 0, facing: 0, turn: 0, air: 0, vy: 0, land: 0, time: 0 };
+  private was: Motion = { ...this.now };
   private readonly vel = new THREE.Vector3();
   private readonly ctrl: RAPIER.KinematicCharacterController;
   private readonly prev = new THREE.Vector3();
@@ -58,7 +39,9 @@ export class Player {
   place(x: number, y: number, z: number, yaw = this.yaw) {
     this.pos.set(x, y, z); this.prev.copy(this.pos);
     this.yaw = this.facing = yaw;
-    this.vy = 0; this.vel.set(0, 0, 0);
+    this.vy = 0; this.vel.set(0, 0, 0); this.speed = 0;
+    Object.assign(this.now, { speed: 0, facing: yaw, turn: 0, air: 0, vy: 0, land: 0 }); this.was = { ...this.now };
+    this.model.g.position.copy(this.pos); pose(this.model, this.now);
     this.body.setTranslation({ x, y: y + STAND, z }, true);
     this.body.setNextKinematicTranslation({ x, y: y + STAND, z });
   }
@@ -66,8 +49,8 @@ export class Player {
   setActive(on: boolean) { this.collider.setEnabled(on); this.model.g.visible = on; }
 
   step(a: Actions, dt: number) {
-    this.prev.copy(this.pos);
-    const max = a.run ? 6.2 : 2.4, len = Math.min(1, Math.hypot(a.x, a.y));
+    this.prev.copy(this.pos); this.was = { ...this.now };
+    const fell = this.vy, air = !this.grounded, from = this.facing, max = a.run ? 6.2 : 2.4, len = Math.min(1, Math.hypot(a.x, a.y));
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const tx = (a.x * c - a.y * s) * max, tz = (-a.x * s - a.y * c) * max;
     const k = 1 - Math.exp(-dt * (this.grounded ? 12 : 3));
@@ -85,21 +68,18 @@ export class Player {
       let d = want - this.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
       this.facing += d * (1 - Math.exp(-dt * 12));
     }
-    const before = Math.floor(this.phase / Math.PI);
-    this.phase += this.speed * dt * (this.speed > 3.5 ? 2.5 : 3.9);
-    this.stepped = this.grounded && this.speed > 0.4 && Math.floor(this.phase / Math.PI) !== before;
+    const before = Math.floor(this.phase * 2);
+    this.phase += (this.speed * dt) / stride(this.speed);
+    this.stepped = this.grounded && this.speed > 0.4 && Math.floor(this.phase * 2) !== before;
+    // valori della posa, smorzati: nessuno scatto quando si parte, ci si ferma o si atterra
+    const n = this.now, soft = (rate: number) => 1 - Math.exp(-dt * rate), turn = Math.atan2(Math.sin(this.facing - from), Math.cos(this.facing - from)) / dt;
+    n.phase = this.phase; n.time += dt; n.facing = from + turn * dt; this.facing = n.facing; n.vy = this.vy;
+    n.speed += (this.speed - n.speed) * soft(10); n.turn += (turn - n.turn) * soft(7); n.air += (+!this.grounded - n.air) * soft(this.grounded ? 22 : 12); if (n.air < 0.02) n.air = 0;
+    n.land = air && this.grounded && fell < -2.5 ? Math.min(1, -fell / 7) : n.land * (1 - soft(8)); if (n.land < 0.01) n.land = 0;
   }
 
   render(alpha: number, out: THREE.Vector3) {
-    out.lerpVectors(this.prev, this.pos, alpha);
-    const { g, arms, legs } = this.model, run = Math.min(1, this.speed / 6), amp = Math.min(1, this.speed / 1.6) * (0.5 + run * 0.45), t = this.phase;
-    g.position.copy(out); g.position.y += Math.abs(Math.cos(t)) * 0.035 * amp - 0.02;
-    g.rotation.set(-run * 0.12, this.facing, 0, 'YXZ');
-    [0, 1].forEach((i) => {
-      const w = Math.sin(t + i * Math.PI) * amp;
-      legs[i][0].rotation.x = w; legs[i][1].rotation.x = -Math.max(0, -Math.cos(t + i * Math.PI)) * amp * 1.5;
-      arms[i][0].rotation.x = -w * 0.85; arms[i][0].rotation.z = i ? 0.07 : -0.07; arms[i][1].rotation.x = 0.15 + run * 1.1;
-    });
-    if (!this.grounded) { legs[0][0].rotation.x = 0.5; legs[0][1].rotation.x = -0.8; }
+    out.lerpVectors(this.prev, this.pos, alpha); this.model.g.position.copy(out);
+    pose(this.model, Object.fromEntries(Object.entries(this.now).map(([k, v]) => [k, mix(this.was[k as keyof Motion], v, alpha)])) as unknown as Motion);
   }
 }

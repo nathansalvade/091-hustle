@@ -24,7 +24,7 @@ export type MenuSound = 'move' | 'ok' | 'back';
 
 const CONTROLS: [string, string, string][] = [
   ['Muoversi, guidare', ['W', 'A', 'S', 'D'].map(key).join('') + '<em>o</em>' + arrow('su') + arrow('sinistra') + arrow('giu') + arrow('destra'), stick('L') + shoulder('RT') + shoulder('LT')],
-  ['Guardarsi intorno', mouse, stick('R')], ['Correre', key('Maiusc'), face('B')], ['Saltare, freno a mano', key('Spazio'), face('A')],
+  ['Guardarsi intorno', mouse, stick('R')], ['Correre', key('Maiusc'), face('B')], ['Saltare, freno a mano e derapata', key('Spazio'), face('A')],
   ['Salire e scendere dall’auto', key('E'), face('Y')], ['Prima o terza persona', key('V'), shoulder('RB')], ['Mappa grande', key('M'), shoulder('Select')],
   ['Clacson', key('H'), stick('R', true) + '<em>premi</em>'], ['Rimettere in piedi l’auto', key('R'), dpadUp], ['Avanzare di un’ora', key('T'), '–'],
   ['Pausa', key('Esc') + key('P'), shoulder('Start')], ['Schermo intero', key('F11'), '–'],
