@@ -46,6 +46,7 @@ async function run(mode) {
     const targets = mode === 'auto' ? [['Piazza Grande', -125, -18], ['Castello', -300, 215]] : [['Piazza Grande', -190, -25], ['Castello', -345, 95]];
     const log = [], trace = [];
     if (mode === 'auto') { const c = g.cars[0].position; g.player.place(c.x + 1.9, g.height(c.x + 1.9, c.z) + 0.05, c.z); g.advance(0.3); g.input.hold('KeyE', true); g.advance(0.02); g.input.hold('KeyE', false); if (!g.car) return { ok: false, log: ['non sale in auto'] }; }
+    const gaze = () => { g.draw(); return g.camera.getWorldDirection(new g.THREE.Vector3()); }, gaze0 = gaze();
     const pos = () => (g.car ? g.car.position : g.player.pos);
     for (const [name, x, z] of targets) {
       const flood = (n0) => { const r = new Set(), st = [n0]; while (st.length) { const n = st.pop(); if (r.has(n)) continue; r.add(n); n.e.forEach(([m]) => st.push(m)); } return r; };
@@ -77,6 +78,7 @@ async function run(mode) {
       const d = Math.hypot(w.at(-1)[0] - pos().x, w.at(-1)[1] - pos().z), under = g.height(pos().x, pos().z) - pos().y;
       log.push(`${name}: distanza finale ${d.toFixed(1)} m in ${t.toFixed(0)} s, blocchi ${stucks}, vmax ${(vmax * 3.6).toFixed(0)} km/h, via «${g.street}», scarto dal suolo ${under.toFixed(2)}`);
       if (d > 8) return { ok: false, log, trace };
+      if (mode === 'auto') { const a = gaze().angleTo(gaze0); log.push(`visuale ruotata di ${a.toFixed(4)} rad senza mouse`); if (a > 0.001) return { ok: false, log }; }
       if (mode === 'auto') { press('Space', true); g.advance(1.5); press('Space', false); }
     }
     if (mode === 'auto') { g.input.hold('KeyE', true); g.advance(0.02); g.input.hold('KeyE', false); log.push(g.car ? 'NON scende dall’auto' : 'sceso dall’auto'); if (g.car) return { ok: false, log }; }

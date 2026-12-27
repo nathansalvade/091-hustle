@@ -53,13 +53,15 @@ class Builder {
       }
     }
   }
-  build() {
+  /** `low`: quota a cui comincia la chioma, in altezze d'albero. */
+  build(low: number) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.c, 4));
     g.setAttribute('aCtr', new THREE.Float32BufferAttribute(this.o, 3));
+    g.setAttribute('aLow', new THREE.Float32BufferAttribute(new Float32Array(this.p.length / 3).fill(low), 1));
     return g;
   }
 }
@@ -68,6 +70,18 @@ class Builder {
 const UNSTRETCH = `
   if(aCol.a>.5){ vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
     float k=mix(sc.x,sqrt(sc.x*sc.y),.5)*.86; transformed=aCtr+(transformed-aCtr)*k/sc; }`;
+
+/**
+ * Trasparenza della pianta fra telecamera e auto: distanza fra la linea di vista e la chioma (o il tronco), trattati come cilindri.
+ * Dipende solo dalla distanza, percio' cresce e cala senza scatti.
+ */
+const CLEAR = `
+  { vec3 b=instanceMatrix[3].xyz, D=uCar-uEye; float h=length(instanceMatrix[1].xyz), w=length(instanceMatrix[0].xyz);
+    float lo=b.y+(aCol.a>.5?aLow*h:0.), hi=b.y+h, rad=aCol.a>.5?w:.06*w;
+    float dy=abs(D.y)<1e-3?1e-3:D.y, t1=(lo-uEye.y)/dy, t2=(hi-uEye.y)/dy;
+    float t=clamp(dot(b.xz-uEye.xz,D.xz)/max(dot(D.xz,D.xz),1e-4),clamp(min(t1,t2),0.,1.),clamp(max(t1,t2),0.,1.));
+    vec3 p=uEye+D*t; float gap=length(vec2(max(length(p.xz-b.xz)-rad,0.),max(max(lo-p.y,p.y-hi),0.)));
+    vSee=uClear*(1.-smoothstep(.35,1.5,gap)); }`;
 
 function model(kind: K, lod: number): THREE.BufferGeometry {
   const b = new Builder(), r = random(kind * 7 + 1), v = () => new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -106,13 +120,14 @@ function model(kind: K, lod: number): THREE.BufferGeometry {
       b.quad(v().set(0, 0.86, 0).addScaledVector(d, 0.5), d.clone().multiplyScalar(0.5), side, v().set(d.x * 0.5, 0.8, d.z * 0.5).normalize(), 1, 0.8);
     }
   }
-  return b.build();
+  return b.build([0.2, 0.08, 0.03, 0.72, 0][kind]);
 }
 
 export class Trees {
   readonly group = new THREE.Group();
   list: Tree[] = [];
   readonly wind = { value: 0 };
+  private readonly clear = { uEye: { value: new THREE.Vector3() }, uCar: { value: new THREE.Vector3() }, uClear: { value: 0 } };
   private meshes: THREE.InstancedMesh[][] = [];
   private last = new THREE.Vector3(1e9, 0, 0);
   private colors: THREE.Color[] = [];
@@ -124,13 +139,14 @@ export class Trees {
     const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, envMapIntensity: 0.8 });
     const wind = this.wind;
     mat.onBeforeCompile = (s) => {
-      s.uniforms.uT = wind;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; attribute vec3 aCtr; varying vec4 vC; uniform float uT;')
+      s.uniforms.uT = wind; Object.assign(s.uniforms, this.clear);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; attribute vec3 aCtr; attribute float aLow; varying vec4 vC; varying float vSee; uniform vec3 uEye,uCar; uniform float uT,uClear;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vC=aCol; ${UNSTRETCH} float ph=instanceMatrix[3].x*.13+instanceMatrix[3].z*.17;
-          transformed.xz+=aCol.a*position.y*vec2(sin(uT*1.1+ph+position.y*3.),cos(uT*.9+ph))*.022;`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vC;')
-        .replace('#include <map_fragment>', 'if(vC.a>.5){ vec4 t=texture2D(map,vMapUv); diffuseColor*=vec4(t.rgb*vC.rgb,t.a); } else diffuseColor=vec4(vC.rgb,1.);')
+          transformed.xz+=aCol.a*position.y*vec2(sin(uT*1.1+ph+position.y*3.),cos(uT*.9+ph))*.022; ${CLEAR}`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vC; varying float vSee;')
+        // retino ordinato: trasparenza senza ordinare migliaia di foglie
+        .replace('#include <map_fragment>', 'if(vSee>.001&&fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))<vSee*1.02) discard; if(vC.a>.5){ vec4 t=texture2D(map,vMapUv); diffuseColor*=vec4(t.rgb*vC.rgb,t.a); } else diffuseColor=vec4(vC.rgb,1.);')
         .replace('#include <color_fragment>', 'if(vC.a>.5) diffuseColor.rgb*=vColor.rgb;')
         // la luce filtra attraverso le foglie: niente facce posteriori nere
         .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;');
@@ -157,6 +173,12 @@ export class Trees {
         return m;
       }));
     }
+  }
+
+  /** Rende trasparenti le piante che coprono l'auto o la telecamera; `null` le lascia tutte piene. */
+  reveal(eye: THREE.Vector3 | null, car?: THREE.Vector3) {
+    this.clear.uClear.value = eye ? 1 : 0;
+    if (eye && car) { this.clear.uEye.value.copy(eye); this.clear.uCar.value.copy(car); }
   }
 
   update(p: THREE.Vector3, near: number, mid: number, force = false) {

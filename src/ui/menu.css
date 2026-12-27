@@ -1,0 +1,125 @@
+/* Caratteri inclusi nel gioco, SIL Open Font License 1.1: testi in public/licenze */
+@font-face { font-family: 'Bodoni Moda'; src: url(./font/bodoni-moda.woff2) format('woff2'); font-weight: 400 900; font-display: block; }
+@font-face { font-family: 'Jost'; src: url(./font/jost.woff2) format('woff2'); font-weight: 100 900; font-display: block; }
+
+/* tutto e' in em: la misura base segue il lato piu' stretto, cosi' 16:9, 16:10 e 21:9 hanno le stesse proporzioni */
+#menu {
+  --lago: 7 25 42; --bianco: #fbf5e9; --oro: #ffd98a; --rosso: #c8372d; --filo: #fbf5e93d; --moto: cubic-bezier(.25, .1, .1, 1);
+  --x: 5.6em; --y0: 3.4em;
+  position: fixed; inset: 0; overflow: hidden; color: var(--bianco); font: 400 clamp(14px, min(1.25vw, 2.2222vh), 60px)/1.5 'Jost', sans-serif;
+  transition: opacity .3s ease, display .3s allow-discrete;
+}
+#menu[hidden] { opacity: 0; pointer-events: none; }
+@starting-style { #menu { opacity: 0; } }
+#menu::before, #menu::after { content: ''; position: absolute; inset: 0; z-index: -1; transition: opacity .4s ease; pointer-events: none; }
+#menu::before { background: linear-gradient(90deg, rgb(var(--lago) / .88) 0, rgb(var(--lago) / .62) min(26em, 36vw), rgb(var(--lago) / 0) min(56em, 72vw)), linear-gradient(0deg, rgb(var(--lago) / .88) 0, rgb(var(--lago) / 0) 12em); }
+#menu::after { background: rgb(var(--lago) / .84); opacity: 0; }
+#menu.pausa::after { opacity: .3; }
+#menu.aperto::after { opacity: 1; }
+#menu:not(.pronto)::after { background: rgb(var(--lago)); opacity: 1; }
+
+#menu header { position: absolute; left: var(--x); top: var(--y0); transform-origin: 0 0; transition: transform .4s var(--moto); }
+#menu h1 { margin: 0 0 0 -.03em; font: 400 7em/1 'Bodoni Moda', serif; font-variation-settings: 'opsz' 8; letter-spacing: .08em; text-transform: uppercase; color: var(--oro); -webkit-text-stroke: .009em var(--oro); }
+#sub { margin-top: .5em; font-size: 1.35em; font-weight: 300; letter-spacing: .06em; transition: opacity .2s; }
+#where { display: none; margin-top: .55em; font: 400 3.2em/1.15 'Bodoni Moda', serif; font-variation-settings: 'opsz' 14; white-space: nowrap; transition: opacity .2s; }
+#where time { margin-left: .7em; padding-left: .7em; border-left: 1px solid var(--oro); font-variant-numeric: lining-nums; }
+#menu.pausa header { transform: scale(.56); }
+#menu.pausa #sub { display: none; }
+#menu.pausa #where { display: block; }
+#menu.aperto header { transform: scale(.4); }
+#menu.aperto :is(#sub, #where) { opacity: 0; }
+
+#menu button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; text-align: left; }
+#menu :focus-visible { outline: none; }
+
+#menu nav { position: absolute; left: var(--x); bottom: 6.4em; width: 20.5em; white-space: nowrap; }
+#menu ul { list-style: none; margin: 0; padding: 0; }
+#menu li { opacity: 0; translate: -1em 0; transition: opacity .3s ease calc(var(--i) * 50ms), translate .35s var(--moto) calc(var(--i) * 50ms); }
+#menu.pronto li { opacity: 1; translate: 0; }
+@starting-style { #menu.pronto li { opacity: 0; translate: -1em 0; } }
+#menu li:has([hidden]) { display: none; }
+#menu nav button { position: relative; display: block; font: 450 1.75em/1.62 'Bodoni Moda', serif; font-variation-settings: 'opsz' 11; letter-spacing: .02em; opacity: .85; transition: color .2s, opacity .2s, translate .25s var(--moto); }
+/* segno dorato della voce scelta */
+#menu nav button::before { content: ''; position: absolute; left: -.95em; top: 50%; width: .62em; height: .07em; background: var(--oro); scale: 0 1; transform-origin: 0 50%; transition: scale .25s var(--moto); }
+#menu nav button:is(.attiva, [aria-expanded=true]) { color: var(--oro); opacity: 1; translate: .35em 0; }
+#menu nav button:is(.attiva, [aria-expanded=true])::before { scale: 1 1; }
+#menu.aperto nav button:not([aria-expanded=true]) { opacity: .6; }
+#menu.aperto nav button:not([aria-expanded=true]):hover { opacity: 1; }
+#info { height: 1.5em; margin-top: 1em; font-weight: 300; letter-spacing: .02em; transition: opacity .2s; }
+#info span { transition: opacity .25s ease; }
+@starting-style { #info span { opacity: 0; } }
+#menu:not(.pronto) #info, #menu.aperto #info { opacity: 0; }
+
+#menu progress { appearance: none; display: block; width: 18em; height: .13em; border: 0; margin: 1.2em 0 0; background: var(--filo); }
+#menu progress::-webkit-progress-bar { background: var(--filo); }
+#menu progress::-webkit-progress-value { background: var(--oro); transition: width .3s; }
+#menu > progress { position: absolute; left: var(--x); bottom: 7em; margin: 0; }
+
+#menu footer { position: absolute; left: var(--x); right: var(--x); bottom: 2.3em; display: flex; align-items: center; }
+#menu footer p { font-size: .9em; }
+.aiuti { display: flex; gap: 1.8em; font-weight: 300; }
+.aiuti span { display: flex; align-items: center; gap: .3em; }
+.aiuti span > :last-of-type { margin-right: .3em; }
+#menu:not(.pad) .gamepad, #menu.pad .tastiera, #menu:not(.aperto):not(.pausa) .torna, #menu:not(.pronto) .aiuti { display: none; }
+#version { margin-left: auto; display: flex; gap: 1.2em; }
+#menu .azione, #version button { border-bottom: 1px solid var(--oro); color: var(--oro); transition: color .2s, border-color .2s; }
+#menu .azione:is(:hover, :focus-visible), #version button:is(:hover, :focus-visible) { color: var(--bianco); border-color: var(--rosso); }
+#menu:not(.pronto) #version button { visibility: hidden; }
+#menu #firma { margin-left: 2.6em; font: 400 .83em/1 'Bodoni Moda', serif; font-variation-settings: 'opsz' 6; letter-spacing: .05em; }
+
+/* schermate: solo testo e fili, nessun riquadro */
+#menu section { position: absolute; left: max(calc(var(--x) + 22em), 33vw); width: min(46em, calc(100vw - var(--x) - max(calc(var(--x) + 22em), 33vw))); top: var(--y0); bottom: 5.6em; display: flex; flex-direction: column; align-items: flex-start; transition: opacity .3s ease, translate .3s var(--moto), display .3s allow-discrete; }
+#menu section[hidden] { opacity: 0; translate: 0 .6em; pointer-events: none; transition-duration: .15s; }
+@starting-style { #menu section { opacity: 0; translate: 0 .9em; } }
+#menu h2 { margin: 0 0 .5em; font: 400 2.4em/1.15 'Bodoni Moda', serif; font-variation-settings: 'opsz' 18; color: var(--oro); }
+.corpo { width: 100%; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--filo) transparent; }
+.corpo p { max-width: 62ch; padding-right: 1em; }
+.corpo p + p { margin-top: .75em; }
+#menu b { font-weight: 500; color: var(--oro); }
+#menu .azione { margin-top: 1.3em; flex: none; }
+#menu .corpo .azione { font-size: 1.15em; }
+
+#menu table { width: 100%; border-collapse: collapse; }
+#menu :is(td, th) { height: 2.26em; padding: 0 1em 0 0; border-bottom: 1px solid var(--filo); text-align: left; vertical-align: middle; font-weight: 400; white-space: nowrap; }
+#menu th { height: 1.9em; font-size: .92em; color: var(--oro); }
+#menu em { margin: 0 .5em; font-style: normal; font-weight: 300; font-size: .9em; }
+#menu :is(kbd, .tondo, .dorso) { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; min-width: 1.75em; height: 1.75em; margin-right: .3em; padding: 0 .5em; border: 1px solid #fbf5e9a0; border-radius: .3em; font: 400 .86em/1 'Jost', sans-serif; }
+#menu .tondo { width: 1.75em; padding: 0; border-radius: 50%; }
+#menu .dorso { border-radius: .7em .7em .3em .3em; }
+.freccia { width: 1em; height: 1em; margin: 0 -.15em; }
+.ico { height: 1.6em; margin-right: .3em; vertical-align: middle; }
+:is(.freccia, .ico) { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.ico text { font: 500 8.5px 'Jost', sans-serif; text-anchor: middle; fill: currentColor; stroke: none; }
+.ico .pieno { fill: currentColor; }
+.ico text.scuro { fill: rgb(var(--lago)); }
+
+.gruppo { display: grid; grid-template-columns: 7.5em 1fr; border-top: 1px solid var(--filo); }
+.gruppo:last-of-type { border-bottom: 1px solid var(--filo); }
+.gruppo h3 { margin: 0; font: 400 1.2em/3 'Bodoni Moda', serif; color: var(--oro); }
+.riga { display: grid; grid-template-columns: 11.5em 1fr 3.6em; align-items: center; gap: 1.2em; min-height: 3.6em; }
+.riga > span { transition: color .2s; }
+.riga:focus-within > span { color: var(--oro); }
+.riga output { text-align: right; font-variant-numeric: tabular-nums; }
+.scelte { grid-column: 2 / 4; display: flex; gap: 1.7em; white-space: nowrap; }
+.scelte label { position: relative; cursor: pointer; }
+.scelte input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.scelte span { padding-bottom: .15em; border-bottom: 1px solid transparent; opacity: .85; transition: color .2s, opacity .2s, border-color .2s; }
+.scelte span:hover { opacity: 1; }
+.scelte input:checked + span { color: var(--oro); border-color: var(--oro); opacity: 1; }
+.scelte input:focus-visible + span { border-bottom-color: var(--rosso); box-shadow: 0 1px var(--rosso); }
+#menu input[type=range] { appearance: none; width: 100%; height: 1.8em; margin: 0; background: linear-gradient(90deg, var(--oro) var(--pieno, 50%), var(--filo) var(--pieno, 50%)) center / 100% .13em no-repeat; cursor: pointer; }
+#menu input[type=range]::-webkit-slider-thumb { appearance: none; width: .3em; height: 1.2em; background: var(--oro); transition: scale .2s, background .2s; }
+#menu input[type=range]:is(:hover, :focus-visible)::-webkit-slider-thumb { scale: 1 1.3; background: var(--rosso); }
+#menu .error { position: absolute; left: var(--x); top: 50%; max-width: 40em; margin: 0; color: var(--bianco); }
+
+/* in pausa la scena e' ferma: si sfoca un'immagine sola, meno in qualita' bassa */
+#view { transition: filter .3s ease, scale .3s ease; }
+#view.sfocato { filter: blur(.55vh); scale: 1.02; }
+[data-qualita=bassa] #view.sfocato { filter: blur(.2vh); transition: none; }
+/* dissolvenza fra le vedute: l'ultimo fotogramma resta sopra e svanisce */
+#velo { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
+#velo.pieno { opacity: 1; }
+#velo.svanisce { opacity: 0; transition: opacity var(--durata) ease-in-out; }
+
+@media (max-width: 800px) { #menu.aperto nav { visibility: hidden; } #menu section { left: var(--x); width: calc(100vw - 2 * var(--x)); } }
+[data-calma=true] :is(#view, #menu, #menu *, #menu::before, #menu::after) { transition: none !important; }

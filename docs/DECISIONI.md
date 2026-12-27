@@ -18,6 +18,11 @@
 | Rapier, veicolo a raggi | Guida stabile e semplice |
 | Freno come decelerazione esplicita | I freni del controller di Rapier calano con la velocità: l’auto non si fermava mai del tutto |
 | Suoni sintetizzati | Nessun file o licenza esterna |
+| Visuale in auto con direzione assoluta | La cambia solo chi gioca; distanza fissa di 7 m |
+| Piante trasparenti nello shader, edifici con una sfera | Le chiome non hanno collisioni; tronchi e pali non fanno scattare la telecamera |
+| Pausa senza ridisegno | La scena è ferma: si sfoca un solo fotogramma |
+| Dissolvenze con una copia dell'ultimo fotogramma | Non serve disegnare due vedute insieme |
+| electron-updater solo su richiesta | Scarica i blocchi cambiati e verifica l'impronta; la pagina del gioco resta senza rete |
 
 ## Controllo dell'allineamento
 
