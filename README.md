@@ -108,7 +108,7 @@ In `tools/pipeline/config.json` allarga `area` (a multipli di 250 m), aggiungi i
 
 ### Rami e rilasci
 
-`main` è stabile, `develop` raccoglie il lavoro, ogni modifica passa da un ramo `feature/…` o `fix/…` e da una pull request. Per un rilascio: ramo `release/x.y.z` (Actions costruisce e collauda i pacchetti), merge in `main`, tag `vx.y.z` (Actions pubblica), merge in `develop`.
+`main` è stabile, `develop` raccoglie il lavoro, ogni modifica passa da un ramo `feature/…` o `fix/…` e da una pull request. Per un rilascio: ramo `release/x.y.z` (Actions costruisce e collauda i pacchetti), merge in `main`, poi tag `vx.y.z` oppure **Actions → Release → Run workflow** su `main` (Actions ricostruisce, collauda e pubblica), merge in `develop`.
 
 ## Dati e licenze
 
