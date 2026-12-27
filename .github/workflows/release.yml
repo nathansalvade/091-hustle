@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, nome: windows }
-          - { os: macos-15, nome: macos }
+          - { os: windows-latest, nome: windows, pacchetto: --win }
+          - { os: macos-15, nome: macos, pacchetto: --mac }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -29,14 +29,14 @@ jobs:
             ~/Library/Caches/electron-builder
             ~/AppData/Local/electron/Cache
             ~/AppData/Local/electron-builder/Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - name: Il tag corrisponde alla versione
         if: github.ref_type == 'tag'
         shell: bash
         run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
       - run: npm test
-      - run: npm run dist
+      - run: npm run dist -- ${{ matrix.pacchetto }}
       - name: Installa e collauda (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -51,19 +51,23 @@ jobs:
       - name: Monta i DMG e collauda (macOS)
         if: runner.os == 'macOS'
         env: { COLLAUDO_DIR: "${{ github.workspace }}/release" }
+        # Il pacchetto Intel gira con Rosetta: i runner Intel di GitHub non hanno ne' Metal ne' un WebGL software.
+        # Il primo avvio traduce tutto Electron, percio' ha un limite di tempo piu' alto.
         run: |
           softwareupdate --install-rosetta --agree-to-license || true
+          app="/Applications/Locarno 3D.app"
           for arch in arm64 x64; do
             mnt=$(mktemp -d)
-            hdiutil attach -nobrowse -mountpoint "$mnt" release/*-"$arch".dmg
-            rm -rf "/Applications/Locarno 3D.app"; cp -R "$mnt/Locarno 3D.app" /Applications/
+            hdiutil attach -nobrowse -mountpoint "$mnt" release/*-"$arch".dmg > /dev/null
+            rm -rf "$app"; cp -R "$mnt/Locarno 3D.app" /Applications/
             hdiutil detach "$mnt"
-            codesign --verify --deep "/Applications/Locarno 3D.app"
-            file "/Applications/Locarno 3D.app/Contents/MacOS/Locarno 3D"
-            "/Applications/Locarno 3D.app/Contents/MacOS/Locarno 3D" --collaudo
+            codesign --verify --deep "$app"
+            file "$app/Contents/MacOS/Locarno 3D"
+            COLLAUDO_MINUTI=$([ "$arch" = x64 ] && echo 15 || echo 4) "$app/Contents/MacOS/Locarno 3D" --collaudo
             mv release/collaudo.png "release/collaudo-$arch.png"; mv release/collaudo.json "release/collaudo-$arch.json"
           done
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: pacchetti-${{ matrix.nome }}
           path: |
@@ -88,6 +92,7 @@ jobs:
         run: |
           cd pacchetti
           rm -f collaudo*
+          test "$(ls *.exe *.dmg | wc -l)" -eq 3
           sha256sum *.exe *.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" *.exe *.dmg SHA256SUMS.txt --verify-tag \
