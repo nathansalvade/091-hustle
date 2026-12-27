@@ -51,16 +51,16 @@ function fabrics() {
 }
 
 // ---- testa ----
-const SKIN = new THREE.Color(0xc4886b), LIP = new THREE.Color(0xc0776a), HAIR = new THREE.Color(0x71523a), BROW = new THREE.Color(0x3a281d), HEAD = new THREE.Vector3(0, 1.66, -0.012);
+const SKIN = new THREE.Color(0xc4886b), LIP = new THREE.Color(0xc0776a), HAIR = new THREE.Color(0x4c301f), BROW = new THREE.Color(0x3a281d), HEAD = new THREE.Vector3(0, 1.66, -0.012);
 /** Rasatura: 0 sulla pelle, 1 dove i capelli sono pieni. Fronte squadrata, sfumatura alta su tempie e nuca. */
 const shave = (d: THREE.Vector3) => { const f = smooth(0.15, 0.6, -d.z), s = Math.abs(d.x); return smooth(0, 0.07, d.y - 0.615 * f - 0.1 * bell(s - 0.62, 0.1) * f + 2 * (1 - f)) * smooth(-0.08, 0.6, d.y + 0.22 * smooth(0.2, 0.8, d.z)); };
 /** Quota del bordo della mascella: dal mento sale verso l'angolo sotto l'orecchio, dietro prosegue nella nuca. */
-const jaw = (z: number) => mix(-0.073, -0.109, smooth(0, 0.85, -z)) + 0.03 * smooth(0.0, 0.75, z);
+const jaw = (z: number) => mix(-0.074, -0.114, smooth(0, 0.85, -z)) - 0.0015 * smooth(0.2, 0.6, -z) + 0.03 * smooth(0.0, 0.75, z);
 function headPoint(d: THREE.Vector3, out = new THREE.Vector3()) {
   const q = (v: number) => Math.sign(v) * Math.abs(v) ** 0.92; out.set(q(d.x) * 0.0725, q(d.y) * 0.119, q(d.z) * 0.098);
   const f = smooth(0.1, 0.6, -d.z), s = Math.abs(out.x), low = smooth(-0.02, -0.115, out.y);
   // mascella larga e squadrata, nuca che rientra verso il collo
-  out.x *= 1 + 0.15 * bell(out.y + 0.079, 0.021) - 0.045 * bell(out.y + 0.036, 0.018) * f - low * 0.07; if (d.z > 0) out.z *= 1 - low * 0.4; out.y -= f * 0.005 * smooth(-0.075, -0.11, out.y);
+  out.x *= 1 + 0.15 * bell(out.y + 0.079, 0.021) - 0.045 * bell(out.y + 0.036, 0.018) * f - low * 0.07; if (d.z > 0) out.z *= 1 - low * 0.4; out.y -= f * 0.0135 * smooth(-0.066, -0.112, out.y);
   // spigolo della mascella, dal mento all'angolo sotto l'orecchio: sopra sporge, sotto rientra
   const side = smooth(0.28, -0.28, d.z), edge = jaw(d.z), k = 1 + side * (0.03 * bell(out.y - edge - 0.005, 0.008) - 0.12 * smooth(edge + 0.002, edge - 0.014, out.y)); out.x *= k; out.z *= k;
   const y = out.y, g = (x: number, cy: number, sx: number, sy: number) => bell(s - x, sx) * bell(y - cy, sy) * f; let z = 0;
@@ -69,7 +69,8 @@ function headPoint(d: THREE.Vector3, out = new THREE.Vector3()) {
   z += g(0.05, -0.01, 0.014, 0.011) * 0.0065 - g(0.049, -0.047, 0.012, 0.017) * 0.0085 + g(0, -0.06, 0.03, 0.022) * 0.0045; // zigomi alti, guance asciutte
   const w = smooth(0.031, 0.017, s); // labbra piene, socchiuse
   z += w * f * (bell(y + 0.0525 + 0.0012 * bell(s, 0.004), 0.0038) * 0.0072 + bell(y + 0.0705, 0.0055) * 0.0088 - mouth(s, y) * 0.009) - g(0.0295, -0.0605, 0.004, 0.003) * 0.003 - g(0, -0.044, 0.004, 0.004) * 0.0018;
-  z += ((g(0.012, -0.102, 0.013, 0.011) + g(-0.012, -0.102, 0.013, 0.011)) * 0.0112) - g(0, -0.084, 0.016, 0.0045) * 0.004; // mento
+  z += ((g(0.012, -0.106, 0.014, 0.012) + g(-0.012, -0.106, 0.014, 0.012)) * 0.0112) - g(0, -0.084, 0.016, 0.0045) * 0.004; // mento
+  z += smooth(-0.066, -0.1, y) * bell(s, 0.036) * f * 0.0155; // mandibola avanzata: il mento arriva sotto le labbra
   out.z -= z; return out;
 }
 /** Apertura fra le labbra. */
@@ -101,7 +102,7 @@ function headGeometry() {
     k.copy(SKIN).multiplyScalar(1 + n * 0.05); tint(0xb0654c, f * (bell(s - 0.045, 0.016) * bell(y + 0.018, 0.014) + bell(s, 0.014) * bell(y + 0.028, 0.009)) * 0.3);
     tint(0x774a37, f * bell(s - 0.033, 0.015) * bell(y - 0.008, 0.009) * 0.45); tint(0x6b4635, smooth(-0.045, -0.07, y) * smooth(-0.4, 0.2, -d.z) * (0.12 + n * 0.1)); // occhiaie, ombra di barba
     tint(0x3a1a12, f * bell(s - 0.0078, 0.0032) * bell(y + 0.0385, 0.0013) * 0.8); tint(LIP, w * smooth(-0.0475 - 0.0015 * bell(s, 0.0035) - s * 0.12, -0.0495 - 0.0015 * bell(s, 0.0035) - s * 0.12, y) * smooth(-0.0785 + s * s * 14, -0.075 + s * s * 14, y) * 0.85); tint(0x2a0f0d, w * mouth(s, y) * 0.95);
-    tint(BROW, f * smooth(0.01, 0.015, s) * smooth(0.057, 0.05, s) * bell(y - brow(s), 0.0038) * 0.75); tint(HAIR, h * (0.8 + n * 0.3));
+    tint(BROW, f * smooth(0.01, 0.015, s) * smooth(0.057, 0.05, s) * bell(y - brow(s), 0.0038) * 0.75); tint(HAIR, h * (0.8 + n * 0.3)); k.multiplyScalar(1 - 0.6 * smooth(0.4, 0.62, h));
     pos.push(q.x + HEAD.x, q.y + HEAD.y, q.z + HEAD.z); col.push(k.r, k.g, k.b); rm.push(mix(0.6, 0.4, w * bell(y + 0.063, 0.012)) + h * 0.3, 0);
     bone.push(...(down ? [NAMES.indexOf('neck'), NAMES.indexOf('chest')] : [NAMES.indexOf('head'), NAMES.indexOf('neck')]), 0, 0); weight.push(...(down ? [1 - down, down] : [1 - to, to]), 0, 0);
     if (i < U && j < V + N) { const m = j * (U + 1) + i, o = m + U + 1; idx.push(m, m + 1, o, m + 1, o + 1, o); }
@@ -136,7 +137,7 @@ function face() {
   const id = arch.index!; for (let i = 0; i < id.count; i += 3) { const m = id.getX(i); id.setX(i, id.getX(i + 1)); id.setX(i + 1, m); } arch.computeVertexNormals(); parts.push(coat(arch, 0xe6dfd3, 0.25));
   return parts;
 }
-/** Capelli rasati a macchinetta e sopracciglia: ogni pelo e' un triangolo sottile. */
+/** Capelli: lati corti e sfumati, sopra ciuffi spettinati pettinati in avanti che cadono sulla fronte; poi le sopracciglia. */
 function hair() {
   const r = random(21), pos: number[] = [], nor: number[] = [], col: number[] = [], d = new THREE.Vector3(), c = new THREE.Color(), j = () => r() - 0.5;
   const strand = (p: THREE.Vector3, n: THREE.Vector3, comb: THREE.Vector3, len: number, w: number, tone: THREE.Color, k: number) => { const s = new THREE.Vector3().crossVectors(comb, n).normalize().multiplyScalar(w); for (const v of [p.clone().sub(s), p.clone().add(s), p.clone().addScaledVector(comb, len)]) { pos.push(...v.toArray()); nor.push(...n.toArray()); c.copy(tone).multiplyScalar(k); col.push(c.r, c.g, c.b); } };
@@ -144,7 +145,18 @@ function hair() {
     const y = 1 - ((i + 0.5) / N) * 1.4, a = i * 2.399963, m = Math.sqrt(Math.max(0, 1 - y * y)); d.set(Math.cos(a) * m + j() * 0.02, y, Math.sin(a) * m + j() * 0.02).normalize();
     const h = shave(d); if (h < 0.06 + r() * 0.5) continue;
     const n = d.clone().multiply(new THREE.Vector3(1.25, 0.95, 1)).normalize(), comb = new THREE.Vector3(j() * 0.7, -0.5 * (1 - d.y), -0.55 + j() * 0.5).addScaledVector(n, 1.1).normalize();
-    strand(headPoint(d).add(HEAD), n, comb, 0.001 + h * 0.0026, 0.00042, HAIR, 0.7 + r() * 1.1);
+    strand(headPoint(d).add(HEAD), n, comb, 0.001 + h * 0.0042, 0.00042, HAIR, 0.7 + r() * 1.1);
+  }
+  // ogni ciuffo ha una punta propria, verso cui convergono le ciocche vicine
+  const lie = (v: THREE.Vector3, turn: number, high: number) => { const c = Math.cos(turn), s = Math.sin(turn), o = new THREE.Vector3(v.x, Math.max(v.z < 0 ? 0.41 * smooth(0, -0.35, v.z) : -1, v.y * c + v.z * s), v.z * c - v.y * s).normalize(); return headPoint(o).add(HEAD).addScaledVector(o, high); };
+  const spread = (i: number, n: number, low: number) => { const y = 1 - ((i + 0.5) / n) * (1 - low), a = i * 2.399963, m = Math.sqrt(1 - y * y); return new THREE.Vector3(Math.cos(a) * m, y, Math.sin(a) * m); };
+  const tufts = Array.from({ length: 170 }, (_, i) => { const v = spread(i, 170, 0.24), full = smooth(0.36, 0.78, v.y), twist = v.clone(); twist.x += j() * 0.34; return { v, full, tip: lie(twist.normalize(), mix(-0.26, 0.44, smooth(0.7, 0.05, v.z)) * mix(0.45, 1, full) * (0.8 + r() * 0.45), mix(0.003, 0.011 + r() * 0.015, full)), tone: 0.75 + r() * 0.6 }; });
+  for (let i = 0; i < 8500; i++) {
+    const v = spread(i, 8500, 0.26); if (shave(v) < 0.42 + 0.25 * r()) continue;
+    const near = tufts.reduce((a, b) => (b.v.distanceToSquared(v) < a.v.distanceToSquared(v) ? b : a)), root = headPoint(v).add(HEAD), tip = near.tip.clone().add(new THREE.Vector3(j(), j(), j()).multiplyScalar(0.011)).lerp(root, r() * 0.35); if (tip.distanceTo(root) > 0.055) continue;
+    const mid = root.clone().lerp(tip, 0.45).addScaledVector(v, mix(0.003, 0.017, near.full) * (0.7 + r() * 0.6)), side = new THREE.Vector3().crossVectors(tip.clone().sub(root), v).normalize(), w = 0.0009 + r() * 0.0006, tone = near.tone * (0.8 + r() * 0.45), at = (u: number) => root.clone().multiplyScalar((1 - u) ** 2).addScaledVector(mid, 2 * u * (1 - u)).addScaledVector(tip, u * u);
+    for (let s = 0; s < 5; s++) { const u = s / 5, e = (s + 1) / 5, p = at(u), q = at(e), a = side.clone().multiplyScalar(w * (1 - u ** 3)), b = side.clone().multiplyScalar(w * (1 - e ** 3)), n = v.clone().addScaledVector(q.clone().sub(p).normalize(), 0.35).addScaledVector(side, j() * 0.5).normalize();
+      for (const [o, l] of [[p.clone().sub(a), u], [p.clone().add(a), u], [q.clone().sub(b), e], [p.clone().add(a), u], [q.clone().add(b), e], [q.clone().sub(b), e]] as const) { pos.push(...o.toArray()); nor.push(...n.toArray()); c.copy(HAIR).multiplyScalar(tone * (0.5 + l * 0.85)); col.push(c.r, c.g, c.b); } }
   }
   for (const k of [-1, 1]) for (let i = 0; i < 520; i++) { const t = r(), x = mix(0.0115, 0.056, t), n = new THREE.Vector3(k * t * 0.7, 0.15, -1).normalize(), p = onFace(k * x, brow(x) + j() * 0.0096 * smooth(1.05, 0.5, t) * smooth(-0.12, 0.28, t)); strand(p.add(HEAD), n, new THREE.Vector3(k, 0.55 - t * 0.95 + j() * 0.3, -0.1).normalize(), 0.0055, 0.00045, BROW, 0.7 + r() * 0.6); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -201,7 +213,10 @@ export class Figure {
     // girocollo a coste, collo robusto e testa
     cloth(rig(new THREE.TorusGeometry(0.0785, 0.006, 12, 56).scale(1.03, 0.98, 1.7).rotateX(Math.PI / 2 - 0.17).translate(0, 1.477, 0.016), [['chest', 9, 0]]), F.rib);
     cloth(headGeometry(), M); fixed('head', mergeGeometries(face())!, M);
-    fixed('head', hair(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide }), false);
+    const strands = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
+    // le ciocche prendono la luce allo stesso modo sui due lati
+    strands.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
+    fixed('head', hair(), strands, false);
   }
 
   reset() { for (const n of NAMES) this.bones[n].rotation.set(0, 0, 0); this.bones.hips.position.copy(at('hips')); }
