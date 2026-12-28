@@ -21,7 +21,7 @@ type Level = number | ((x: number, z: number) => number);
 const level = (y: Level) => (typeof y === 'number' ? () => y : y);
 export type Band = [y0: number, y1: number, color: number, f: Finish];
 /** x centro, y davanzale. `stone`: cornice in pietra; `reveal`: imbotte metallica; `split`: ante; `bars`: traverse. */
-export interface Win { x: number; y: number; w: number; h: number; lit?: number; frame?: number; reveal?: number; stone?: number; sill?: boolean; split?: number; bars?: number[]; /** Solo il vano, senza infisso. */ empty?: boolean }
+export interface Win { x: number; y: number; w: number; h: number; lit?: number; frame?: number; reveal?: number; stone?: number; sill?: boolean; split?: number; bars?: number[]; /** Solo il vano, senza infisso. */ empty?: boolean; /** Vetro trasparente: dietro c'e' una stanza vera. */ clear?: boolean }
 export type Finish = keyof typeof FINISH;
 
 /** Un luogo: muratura (`w`, con finitura), metallo e luci (`s`), vetri, scritte e collisioni, uniti in poche maglie. */
@@ -88,7 +88,7 @@ export class Site {
   }
   window(o: Win, z: number, t: number) {
     const { x, y, w, h } = o, s = this.s, frame = o.frame ?? 0x3a3d3f, r = o.reveal, top = y + h, back = z - t + 0.1;
-    if (o.lit !== undefined) s.glass(w, h, x, y + h / 2, back, o.lit);
+    if (o.lit !== undefined) s.glass(w, h, x, y + h / 2, back, o.clear ? 0 : o.lit, o.clear);
     this.hide(w, h, 0.06, x, y, back - 0.05);
     for (const k of [-1, 1]) { s.box(0.07, h, 0.08, x + k * (w / 2 - 0.035), y + h / 2, back + 0.03, frame); if (r) s.box(0.035, h, t - 0.12, x + k * (w / 2 - 0.0175), y + h / 2, z - (t - 0.12) / 2 + 0.03, r); }
     for (const yy of [y + 0.035, top - 0.035]) s.box(w, 0.07, 0.08, x, yy, back + 0.03, frame);

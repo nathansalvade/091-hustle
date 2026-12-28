@@ -72,7 +72,7 @@ Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va an
 | Stazione | Posizione e ingombri da ortofoto, rilievo e OSM; torri, arcate, tetti, pensiline, tracciato dei binari, passerella coperta, deposito bici | Interno dell'atrio, arredi, treni, orari; sottopassi chiusi. I marchi sono inventati |
 | Palacinema | Pianta, altezze, prospetti sud ed est, sopraelevazione dorata, piazza rossa e giardino, da prospetti pubblicati, foto e ortofoto | Lati nord e ovest, arredi, interni; il carattere dell'insegna è volutamente diverso |
 | Rotonda di Piazza Castello e sottopasso | Anello di 28 bastioni, quote, pianta della sala, pilastri, lucernari e resti del porto, dalle tavole del Comune | Piante dei gradoni, luci, tavole illustrate; quattro passaggi pedonali sono chiusi in fondo |
-| Centro professionale tecnico | Pianta, altezze e fronte d'ingresso, da swissBUILDINGS3D, foto e ortofoto | Altri lati, palestra, interni |
+| Centro professionale tecnico | Pianta, altezze e fronte d'ingresso, da swissBUILDINGS3D, foto e ortofoto | Altri lati, palestra, atrio dietro le porte (si vede, non ci si entra) |
 | Strade | Tracciati, nomi, sensi unici, larghezza per classe | Segnaletica orizzontale, cordoli, larghezza dei marciapiedi, parte dei segnali e degli stalli; aspetto delle targhe delle vie |
 | Suolo | Ortofoto a 10 cm | Auto e ombre rimosse dalle strade, trama dei materiali |
 | Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica (altrove è scelta fra quelle tipiche del Lago Maggiore in base a forma e posizione); gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |

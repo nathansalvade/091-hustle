@@ -68,7 +68,7 @@ async function main() {
   await step(terrain.load());
   // luoghi modellati a mano: portano le proprie piante, quindi vengono prima degli alberi
   const paints = siteMaterials(detail), ground = { ph, detail, heights: terrain.heights, lids: terrain.lids };
-  await document.fonts.load("800 60px 'Bodoni Moda'").catch(() => undefined); // l'insegna si disegna una volta sola
+  await Promise.all(["800 60px 'Bodoni Moda'", '600 60px Jost', '800 60px Jost'].map((k) => document.fonts.load(k))).catch(() => undefined); // le insegne si disegnano una volta sola
   const sites = [Rotonda, Palacinema, Cpt].map((S) => new S(ground, paints));
   const buildings = new Buildings(meta, detail, terrain.overviewTexture);
   const trees = new Trees(), props = new Props(ph, detail), streets = new Streets(meta, terrain.heights, detail, ph);
