@@ -36,11 +36,11 @@ export class Standing {
   buses(stops: readonly Place[], roads: readonly Road[], most = 4) {
     for (const [x, , z] of stops) {
       if (this.list.autobus.length >= most) break;
-      let best = 9, at: [number, number, number, number] | null = null;
-      for (const r of roads) if (!r.u && r.w >= 7 && ['primary', 'secondary', 'tertiary'].includes(r.k)) for (let i = 1; i < r.p.length; i++) {
-        const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i], l = Math.hypot(bx - ax, bz - az); if (l < 13) continue;
-        const ex = (bx - ax) / l, ez = (bz - az) / l, t = Math.max(6.5, Math.min(l - 6.5, (x - ax) * ex + (z - az) * ez)), px = ax + ex * t, pz = az + ez * t, d = Math.hypot(px - x, pz - z);
-        if (d < best) { best = d; const s = (x - px) * -ez + (z - pz) * ex > 0 ? 1 : -1, o = r.w / 2 - 1.55; at = [px - ez * o * s, pz + ex * o * s, Math.atan2(-ex * s, -ez * s), r.w]; }
+      let best = 12, at: [number, number, number, number] | null = null;
+      for (const r of roads) if (!r.u && r.w >= 6 && ['primary', 'secondary', 'tertiary', 'residential'].includes(r.k)) for (let i = 1; i < r.p.length; i++) {
+        const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i], l = Math.hypot(bx - ax, bz - az); if (l < 12.5) continue;
+        const ex = (bx - ax) / l, ez = (bz - az) / l, t = Math.max(6.2, Math.min(l - 6.2, (x - ax) * ex + (z - az) * ez)), px = ax + ex * t, pz = az + ez * t, d = Math.hypot(px - x, pz - z);
+        if (d < best) { best = d; const s = (x - px) * -ez + (z - pz) * ex > 0 ? 1 : -1, o = r.w / 2 - 1.5; at = [px - ez * o * s, pz + ex * o * s, Math.atan2(-ex * s, -ez * s), r.w]; }
       }
       if (!at) continue;
       const [px, pz, yaw] = at, y = this.height(px, pz), clear = [-5, -2.5, 0, 2.5, 5].every((k) => [-0.8, 0.8].every((s) => { const qx = px + Math.sin(yaw) * k + Math.cos(yaw) * s, qz = pz + Math.cos(yaw) * k - Math.sin(yaw) * s; return Math.abs(this.height(qx, qz) - y) < 0.7 && this.ph.free(qx, this.height(qx, qz), qz); }));

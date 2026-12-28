@@ -26,6 +26,7 @@ import { Figure } from './game/figure';
 import { look } from './game/folk';
 import { Crowd } from './game/crowd';
 import { lanes, walkways } from './game/paths';
+import { Fauna } from './game/fauna';
 import { Riders } from './game/riders';
 import { Standing } from './game/standing';
 import { sit } from './game/gait';
@@ -37,9 +38,9 @@ import { Dissolve, Tour, type View } from './ui/tour';
 import { distanceTo, Minimap, streetAt } from './ui/minimap';
 
 const QUALITY = {
-  bassa: { ratio: 0.8, shadow: 1024, ground: 40, windows: 45, farWindows: 420, trees: [22, 110], parked: 130, people: 14, riders: 1 },
-  media: { ratio: 1.25, shadow: 2048, ground: 90, windows: 80, farWindows: 800, trees: [45, 190], parked: 220, people: 26, riders: 3 },
-  alta: { ratio: 2, shadow: 4096, ground: 180, windows: 140, farWindows: 2000, trees: [80, 320], parked: 360, people: 40, riders: 4 },
+  bassa: { ratio: 0.8, shadow: 1024, ground: 40, windows: 45, farWindows: 420, trees: [22, 110], parked: 130, people: 14, riders: 1, animals: 0.4 },
+  media: { ratio: 1.25, shadow: 2048, ground: 90, windows: 80, farWindows: 800, trees: [45, 190], parked: 220, people: 26, riders: 3, animals: 0.75 },
+  alta: { ratio: 2, shadow: 4096, ground: 180, windows: 140, farWindows: 2000, trees: [80, 320], parked: 360, people: 40, riders: 4, animals: 1 },
 } as const;
 
 /** Partenza: Piazza Stazione, davanti alla facciata. */
@@ -117,9 +118,10 @@ async function main() {
   const standing = new Standing(ph, height, slope); standing.bikes(parked.empty()); standing.buses(propsData.props.stop, map.roads); await standing.show();
   // persone: la rete pedonale viene dalla mappa, gli aspetti si caricano mentre si gioca gia'
   const closed = (x: number, z: number) => taken(x, z) || covered(x, z) || x < W + 6 || x > E - 6 || z < N + 6 || z > S - 6;
-  const crowd = new Crowd(ph, walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), riders = new Riders(ph, lanes(map.roads), height, closed);
-  standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; scene.add(standing.group, crowd.group, riders.group);
-  const alive = crowd.load().then(() => riders.load(['turista', 'ragazza', 'studente', 'sportiva'])); alive.catch((e) => console.error(e));
+  const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), riders = new Riders(ph, lanes(map.roads), height, closed);
+  const fauna = new Fauna(ph, crowd, walks, map.lake, map.lakeY, height, closed);
+  fauna.group.name = 'animali'; standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; scene.add(standing.group, crowd.group, riders.group, fauna.group);
+  const alive = crowd.load().then(() => fauna.load()).then(() => riders.load(['turista', 'ragazza', 'studente', 'sportiva'])); alive.catch((e) => console.error(e));
   const dials = new Dials(), driver = new Figure(hero), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
@@ -308,7 +310,7 @@ async function main() {
     if (camera.fov !== lens) { camera.fov = lens; camera.updateProjectionMatrix(); }
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked); standing.update(c.x, c.z, q.parked);
-    crowd.limit = q.people; riders.limit = q.riders; const seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars }; crowd.update(dt, seen); riders.update(dt, seen);
+    crowd.limit = q.people; riders.limit = q.riders; const seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars }; crowd.update(dt, seen); riders.update(dt, seen); fauna.limit = q.animals; fauna.update(dt, seen);
     buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
     props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); for (const s of sites) s.update(c, sky.night); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
@@ -334,7 +336,7 @@ async function main() {
 
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
-    THREE, renderer, scene, camera, player, cars, parked, standing, crowd, riders, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
+    THREE, renderer, scene, camera, player, cars, parked, standing, crowd, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
     skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },

@@ -13,7 +13,7 @@ import { clamp } from './shape';
 const WOOL = [0x7c2f2b, 0x35506b, 0x66704a, 0x8a7d62, 0x2f5a52, 0xb9b2a2, 0x40434a], TEE = [0xd9d6cc, 0x2b2f36, 0x8c3330, 0x3d5f80, 0x7d8a6a, 0xb88a3c, 0x5b5f66], SLACKS = [0x3a3d45, 0x6a5f4e, 0x2a2c31, 0x857a66, 0x4b5442], SUIT = [0x35383f, 0x2a3040, 0x57534d, 0x6d6a66], DRESS = [0x8c3a44, 0x2f5a62, 0xc9b48a, 0x37456a, 0x6b4a63];
 const CAST: Record<string, readonly [readonly number[], readonly number[]]> = {
   studente: [TEE, SLACKS], impiegato: [SUIT, SUIT], pensionato: [WOOL, SLACKS], operaio: [TEE, SLACKS], ragazzo: [TEE, [0x23262c, 0x7a2b2b, 0x2d4a78]], signore: [TEE, SLACKS], turista: [[0xc8d2da, 0xd9cdb8, 0x8fa3b5, 0xb7a9b0], SLACKS], bambino: [[0xc65a33, 0x3f7a9a, 0x5d8a4a, 0xc9a23a], SLACKS],
-  ragazza: [TEE, SLACKS], donna: [[0xd6d0c6, 0x8da0b4, 0xa86a6a, 0x55606e], SUIT], nonna: [WOOL, [0x3b3a42, 0x55473f, 0x3d4a44]], sportiva: [[0x3f7a8a, 0xa84a5a, 0x4a4e58, 0xb9b3a8], [0x23252b, 0x3b3550]], manager: [SUIT, SUIT], estiva: [DRESS, DRESS], bambina: [[0xb85a78, 0x5a7fa8, 0xc9a24a, 0x7a9a6a], SLACKS], signora: [DRESS, SLACKS],
+  ragazza: [TEE, SLACKS], donna: [[0xd6d0c6, 0x8da0b4, 0xa86a6a, 0x55606e], SUIT], nonna: [WOOL, [0x3b3a42, 0x55473f, 0x3d4a44]], sportiva: [[0x3f7a8a, 0xa84a5a, 0x4a4e58, 0xb9b3a8], [0x23252b, 0x3b3550]], manager: [[0xd9d6cc, 0xc4ccd4, 0x2b2f36], SUIT], estiva: [DRESS, DRESS], bambina: [[0xb85a78, 0x5a7fa8, 0xc9a24a, 0x7a9a6a], SLACKS], signora: [DRESS, SLACKS],
 };
 export const NAMES = Object.keys(CAST);
 
