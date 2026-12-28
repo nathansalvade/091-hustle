@@ -37,6 +37,9 @@
 | Suoni sintetizzati | Nessun file o licenza esterna |
 | Visuale esterna in auto con direzione assoluta | La cambia solo chi gioca; distanza fissa di 7 m, quota smorzata |
 | Visuale interna solidale all'auto | Con la direzione assoluta in curva si finiva a guardare il montante o il sedile |
+| Telecamera a piedi con una sfera, come in auto; personaggio nascosto sotto 55 cm | Un raggio solo passa accanto agli spigoli e la visuale finiva dentro muri e archi |
+| Faro più debole e più largo quando c'è un ostacolo vicino | A pochi metri la luce piena satura e lascia una macchia bianca |
+| Ombre con scarto minimo (0,00006) e materiali del personaggio a due facce | Con lo scarto di prima l'ombra partiva a 36 cm dai piedi |
 | Piante trasparenti nello shader, edifici con una sfera | Le chiome non hanno collisioni; tronchi e pali non fanno scattare la telecamera |
 | Pausa senza ridisegno | La scena è ferma: si sfoca un solo fotogramma |
 | Dissolvenze con una copia dell'ultimo fotogramma | Non serve disegnare due vedute insieme |
