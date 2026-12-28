@@ -1,0 +1,12 @@
+Persone del gioco: corpo, lineamenti, pelli, occhi, capelli e parte degli abiti derivano da risorse di MakeHuman e della sua comunita',
+rilasciate con licenza CC0 1.0 (pubblico dominio): https://creativecommons.org/publicdomain/zero/1.0/
+
+Maglia base, bersagli e risorse di sistema: Data Collection AB, Joel Palmius, Jonas Hauquier (CC0 da settembre 2020).
+Risorse della comunita' (https://files.makehumancommunity.org/, pacchi *_cc0):
+  MRT / MargaretToigo: maglione, gonna lunga, tailleur, abiti, pantaloni di lana, scarpe, berretto, tre acconciature, una pelle
+  Joel Palmius: maglietta
+  Namuhekam: polo
+  Cortu Johnstone: pantaloni con tasche
+  spamrakuen: occhiali
+
+Texture e forme sono state modificate, ricolorate e semplificate. L'attribuzione non e' richiesta dalla licenza: e' un ringraziamento.

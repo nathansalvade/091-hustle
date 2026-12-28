@@ -29,9 +29,9 @@
 | Aderenza delle gomme calcolata in `car.ts`, a Rapier restano le sospensioni | Il modello di Rapier non distingue gomma che rotola e gomma che striscia: senza, niente derapata controllabile |
 | Derapata assistita (controsterzo parziale, limite all'angolo) | Con la tastiera lo sterzo è tutto o niente: senza aiuto ogni derapata finisce in testacoda |
 | Strisce in un unico nastro da 6.000 tratti, divisi solo sui gradini | Una sola maglia; le più vecchie lasciano il posto alle nuove. Il segno segue il suolo che si vede, non la rampa invisibile che aiuta le ruote a salire sui cordoli |
-| Auto e personaggio modellati nel codice | Nessun modello o licenza esterna; forme inventate, nessuna marca |
-| Volto del personaggio inventato | Partito da foto di riferimento, poi cambiato in capelli, occhi, naso e mandibola: non ritrae una persona. I lineamenti sono misure in `src/game/figure.ts`; le foto non entrano nel repository |
-| Carrozzeria come superficie unica con vetri, fari e giunti proiettati | Riflessi continui e bordi netti con poche maglie; oltre 50 m un modello più leggero |
+| Persone, veicoli e animali generati fuori linea in `public/data/vivi` | Sostituisce i modelli scritti nel codice: volti, pieghe e lamiere credibili chiedono decine di migliaia di vertici e ombre già calcolate. Gli script sono in `tools/modelli`; forme inventate, nessuna marca |
+| Volti composti con i cursori di MakeHuman (solo CC0) | Nessuno ritrae una persona vera; il generatore rifiuta i capi con altre licenze. Le foto di riferimento non entrano nel repository |
+| Carrozzeria come superficie unica, tagliata lungo vetri, fari e giunti | Riflessi continui e bordi netti; tre livelli di dettaglio, a 26 e 70 m |
 | Passo e corsa da curve dell'analisi del movimento, piede d'appoggio sempre a terra | La lunghezza del passo segue la velocità: i piedi non pattinano |
 | Freno come decelerazione esplicita | I freni del controller di Rapier calano con la velocità: l’auto non si fermava mai del tutto |
 | Suoni sintetizzati | Nessun file o licenza esterna |
@@ -55,6 +55,12 @@
 | Rivestimento dorato con fori veri solo da vicino | Oltre qualche decina di metri i fori sono più piccoli di un pixel e farebbero sfarfallio |
 | Insegna «Palacinema Locarno» con nome vero e carattere diverso; Centro professionale senza stemma | Richiesta di chi possiede il progetto; gli altri marchi restano inventati |
 | Rotonda e sottopasso dalle tavole pubbliche del Comune, Palacinema dai prospetti pubblicati | Documenti e foto sono solo riferimento per le misure: nessuno è incluso |
+| La città non si tocca: il nuovo stile vale solo per ciò che si muove | Richiesta di chi possiede il progetto. `src/world` e i dati della città sono identici; otto vedute confrontate con la versione precedente non hanno un pixel diverso |
+| Rete pedonale ricavata dalla mappa all'avvio, tratti provati alla prima percorrenza | Vie e vialetti più i marciapiedi rialzati; le strade trafficate si attraversano solo vicino alle strisce. Provare tutti i tratti all'avvio costerebbe secondi |
+| Passanti senza corpo fisico | Si scansano da auto, giocatore e altri passanti con regole di distanza: decine di capsule cinematiche costerebbero di più e potrebbero incastrare chi gioca |
+| Persone e animali compaiono solo fuori vista, entro 105 m | Bastano 14–40 figure per una città che sembra abitata |
+| Autobus fermi solo su carreggiate di almeno 9 m | Sulle vie da 6 m chiudevano il passaggio: il bot restava bloccato in Via Luini |
+| Nessun traffico di auto guidate dal gioco | Sensi unici e precedenze non sono applicati: si muovono pedoni e ciclisti, le auto restano in sosta |
 
 ## Controllo dell'allineamento
 

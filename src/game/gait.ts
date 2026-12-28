@@ -1,4 +1,5 @@
-import { cycle, mix, smooth, type Key } from './shape';
+import * as THREE from 'three';
+import { clamp, cycle, mix, smooth, type Key } from './shape';
 import { lerpAngle, type Figure } from './figure';
 
 const deg = Math.PI / 180, wave = (k: Key[]) => { const f = cycle(k); return (p: number) => f(p) * deg; };
@@ -54,13 +55,59 @@ export function pose(f: Figure, m: Motion) {
   b.hips.position.y -= f.lowest() * (1 - m.air); b.hips.position.y += fly - 0.004 + m.air * 0.02;
 }
 
-/** Al volante: bacino sul sedile, mani sulla corona. */
-export function sit(f: Figure, steer: number, low: number) {
-  const b = f.bones; f.reset(); f.g.rotation.set(0, 0, 0); b.hips.position.set(0, 0.12, 0.13);
-  b.hips.rotation.x = 0.3 + low * 0.12; b.spine.rotation.x = -0.06; b.chest.rotation.x = -0.05; b.neck.rotation.x = -0.1; b.head.rotation.x = -0.09 - low * 0.12; b.head.rotation.y = steer * 0.5;
+/** Al volante: bacino sul sedile, mani sulla corona. `low` da 0 a 1: quanto si sta sdraiati; `floor`: pianale rispetto al sedile. */
+export function sit(f: Figure, steer: number, low: number, floor = -0.19) {
+  const b = f.bones, hip = 0.12 - low * 0.05, back = 0.3 + low * 0.34, thigh = 1.62 + (low < 1 ? low * 0.4 : 0); f.reset(); f.g.rotation.set(0, 0, 0); b.hips.position.set(0, hip, 0.13);
+  b.hips.rotation.x = back; b.spine.rotation.x = -0.06; b.chest.rotation.x = -0.05; b.neck.rotation.x = -0.1 - low * 0.16; b.head.rotation.x = -0.09 - low * 0.18; b.head.rotation.y = steer * 0.5;
+  // la gamba si distende quanto serve perche' la scarpa posi sul pianale
+  const l = 0.42 * f.leg, shin = Math.acos(clamp((hip - l * Math.cos(thigh) - floor - 0.12) / l, 0.05, 0.98));
   for (const s of [0, 1] as const) {
     const k = s ? 1 : -1;
-    b[`thigh${s}`].rotation.set(1.2 + low * 0.1, k * -0.12, k * 0.08); b[`shin${s}`].rotation.x = -1.02 + low * 0.45; b[`foot${s}`].rotation.x = 0.1;
-    b[`arm${s}`].rotation.set(0.62 + k * steer * 0.35, 0, k * 0.12); b[`fore${s}`].rotation.set(0.62 - k * steer * 0.25, k * 0.25, 0); b[`hand${s}`].rotation.set(0.1, 0, 0);
+    b[`thigh${s}`].rotation.set(thigh - back, k * -0.12, k * 0.08); b[`shin${s}`].rotation.x = shin - thigh; b[`foot${s}`].rotation.x = 0.45 - shin;
+    b[`arm${s}`].rotation.set(0.62 - low * 0.12 + k * steer * 0.35, 0, k * 0.12); b[`fore${s}`].rotation.set(0.62 - k * steer * 0.25, k * 0.25, 0); b[`hand${s}`].rotation.set(0.1, 0, 0);
+  }
+}
+
+export type Gesture = 'telefono' | 'schermo' | 'braccia';
+/** Gesti sopra la camminata o la sosta: cambiano solo busto e braccia. */
+export function gesture(f: Figure, kind: Gesture, time: number) {
+  const b = f.bones, w = Math.sin(time * 1.3) * 0.04;
+  if (kind === 'telefono') { b.arm1.rotation.set(0.62 + w, 0, 0.34); b.fore1.rotation.set(2.28, 0.5, 0); b.hand1.rotation.set(0.15, 0, -0.2); b.head.rotation.z -= 0.09; b.head.rotation.y -= 0.08; }
+  else if (kind === 'schermo') { b.arm1.rotation.set(0.42 + w, 0, 0.05); b.fore1.rotation.set(1.42, 0.45, 0); b.hand1.rotation.set(0.1, 0, 0); b.neck.rotation.x -= 0.14; b.head.rotation.set(-0.3, 0.06, 0); }
+  else for (const s of [0, 1] as const) { const k = s ? 1 : -1; b[`arm${s}`].rotation.set(0.5 + s * 0.06, k * 0.15, k * 0.16); b[`fore${s}`].rotation.set(1.5 + s * 0.12, k * 1.05, 0); b[`hand${s}`].rotation.set(0, 0, 0); }
+}
+
+/** Seduti su una panchina alta 47 cm, piedi a terra. */
+export function bench(f: Figure, time: number, yaw: number) {
+  const b = f.bones, l = 0.42 * f.leg, sway = Math.sin(time * 0.5) * 0.03, look = Math.sin(time * 0.37) * Math.max(0, Math.sin(time * 0.21)) * 0.6; f.reset(); f.g.rotation.set(0, yaw, 0);
+  b.hips.position.set(0, 0.56 + 0.02 * f.leg, 0.06); b.hips.rotation.x = 0.18; b.spine.rotation.x = -0.08; b.chest.rotation.set(-0.06 + sway * 0.4, 0, 0); b.head.rotation.set(-0.04, look, 0);
+  const thigh = 1.5, shin = Math.acos(clamp((0.56 - 0.12 - l * Math.cos(thigh) + (1 - f.leg) * -0.04) / l, 0.2, 0.995));
+  for (const s of [0, 1] as const) { const k = s ? 1 : -1; b[`thigh${s}`].rotation.set(thigh - 0.18, k * -0.1, k * 0.07); b[`shin${s}`].rotation.x = shin * (s ? 0.75 : 1) - thigh; b[`foot${s}`].rotation.x = -shin * (s ? 0.75 : 1) * 0.6; b[`arm${s}`].rotation.set(0.5, 0, k * 0.12); b[`fore${s}`].rotation.set(0.75, k * 0.35, 0); b[`hand${s}`].rotation.x = -0.25; }
+}
+
+/** Due segmenti lunghi `a` e `b` che raggiungono un punto `f` metri avanti e `d` metri sotto: angoli del primo e del secondo dalla verticale. `side` dice da che parte si piega. */
+function reach(a: number, b: number, f: number, d: number, side: number): [number, number] {
+  const l = clamp(Math.hypot(f, d), Math.abs(a - b) + 0.01, a + b - 0.004), base = Math.atan2(f, d);
+  return [base + side * Math.acos(clamp((a * a + l * l - b * b) / (2 * a * l), -1, 1)), base - side * Math.acos(clamp((b * b + l * l - a * a) / (2 * b * l), -1, 1))];
+}
+const X = new THREE.Vector3(1, 0, 0), t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), t3 = new THREE.Vector3(), turn = new THREE.Quaternion();
+/** Porta il polso in un punto dato rispetto alla spalla, nel riferimento del petto; il gomito resta basso e in fuori. */
+function grasp(f: Figure, s: 0 | 1, at: THREE.Vector3) {
+  const arm = f.bones[`arm${s}`], fore = f.bones[`fore${s}`], hand = f.bones[`hand${s}`], a = fore.position.length(), c = hand.position.length(), d = clamp(at.length(), Math.abs(a - c) + 0.01, a + c - 0.003), u = t1.copy(at).normalize();
+  const open = Math.acos(clamp((a * a + d * d - c * c) / (2 * a * d), -1, 1)), side = t2.set((s ? 1 : -1) * 0.7, -0.7, 0.35); side.addScaledVector(u, -side.dot(u)).normalize();
+  const elbow = side.multiplyScalar(Math.sin(open)).addScaledVector(u, Math.cos(open)); arm.quaternion.setFromUnitVectors(t3.copy(fore.position).normalize(), elbow);
+  const rest = u.multiplyScalar(d).addScaledVector(elbow, -a).normalize().applyQuaternion(turn.copy(arm.quaternion).invert()); fore.quaternion.setFromUnitVectors(t3.copy(hand.position).normalize(), rest); hand.rotation.set(-0.45, 0, 0);
+}
+/** In bicicletta: mani sul manubrio, piedi sui pedali; `crank` in radianti. Il gruppo della figura sta all'origine della bici. */
+export function ride(f: Figure, crank: number, pedalling: number) {
+  const b = f.bones, L = f.leg, back = -0.34; f.reset(); f.g.rotation.set(0, 0, 0);
+  b.hips.position.set(0, 1.0 + (L - 1) * 0.3, 0.27); b.hips.rotation.x = back; b.spine.rotation.x = -0.1; b.chest.rotation.x = -0.06; b.neck.rotation.x = 0.16; b.head.rotation.x = 0.22;
+  const thigh = 0.42 * L, shin = 0.42 * L, hip = b.thigh0.position, hy = b.hips.position.y + hip.y * Math.cos(back) - hip.z * Math.sin(back), hz = b.hips.position.z + hip.y * Math.sin(back) + hip.z * Math.cos(back);
+  for (const s of [0, 1] as const) {
+    const k = s ? 1 : -1, a = crank * pedalling + (s ? Math.PI : 0) + 0.9, py = 0.29 + Math.cos(a) * 0.165 + 0.105, pz = 0.1 - Math.sin(a) * 0.165 + 0.07, [t, q] = reach(thigh, shin, hz - pz, hy - py, 1);
+    b[`thigh${s}`].rotation.set(t - back, 0, k * 0.02); b[`shin${s}`].rotation.x = q - t; b[`foot${s}`].rotation.x = -q - 0.12;
+    // spalla: posizione ottenuta dalle rotazioni del busto, tutte attorno allo stesso asse
+    let y = b.hips.position.y, z = b.hips.position.z, r = back; for (const n of ['spine', 'chest', `arm${s}`] as const) { const p = b[n].position; y += p.y * Math.cos(r) - p.z * Math.sin(r); z += p.y * Math.sin(r) + p.z * Math.cos(r); if (n !== `arm${s}`) r += b[n].rotation.x; }
+grasp(f, s, t0.set(k * 0.262, 1.075, -0.165).sub(t1.set(b[`arm${s}`].position.x, y, z)).applyAxisAngle(X, -r));
   }
 }
