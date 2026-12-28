@@ -7,6 +7,9 @@ import { mix } from './shape';
 
 const HALF = 0.55, RAD = 0.3, STAND = HALF + RAD;
 
+/** Distanza di un punto dall'asse del corpo in piedi, dalle caviglie alla fronte. */
+export const apart = (p: THREE.Vector3, feet: THREE.Vector3) => Math.hypot(p.x - feet.x, p.y - Math.max(feet.y + 0.1, Math.min(feet.y + 1.7, p.y)), p.z - feet.z);
+
 export class Player {
   readonly pos = new THREE.Vector3(); // piedi
   readonly body: RAPIER.RigidBody;

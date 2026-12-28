@@ -16,7 +16,7 @@ import { Cpt } from './world/cpt';
 import { covered, taken } from './world/sites';
 import { Physics } from './game/physics';
 import { Input } from './game/input';
-import { Player } from './game/player';
+import { apart, Player } from './game/player';
 import { Car } from './game/car';
 import { Dials, RIDE } from './game/carmodel';
 import { CARS, type CarType } from './game/carspec';
@@ -252,20 +252,22 @@ async function main() {
         // il punto inquadrato segue la quota dell'auto con dolcezza: sospensioni e cordoli non fanno tremare l'immagine
         const y = at.y + 0.25;
         pivot = pivot === null || Math.abs(pivot - y) > 0.5 ? y : pivot + (y - pivot) * (1 - Math.exp(-dt * 11)); at.y = pivot;
-      } else at.addScaledVector(new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)), 0.38);
+      } else {
+        // sopra la spalla, ma solo quanto lo spazio di fianco permette: a ridosso di un muro il punto finirebbe al di la'
+        const side = new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)); at.addScaledVector(side, ph.clearance(at, side, 0.38, player.body));
+      }
       const back = dir.clone().negate();
-      let room: number;
-      if (car) {
-        room = ph.clearance(at, back, want, car.body);
-        if (back.y < 0) room = Math.min(room, (at.y - map.lakeY - 0.35) / -back.y); // mai sotto il pelo dell'acqua
-      } else { const hit = ph.ray(at, back, want + 0.3, player.body); room = hit === null ? want : hit - 0.25; }
-      const free = Math.max(0.4, Math.min(want, room));
+      let room = ph.clearance(at, back, want, car ? car.body : player.body);
+      if (car) { if (back.y < 0) room = Math.min(room, (at.y - map.lakeY - 0.35) / -back.y); } // mai sotto il pelo dell'acqua
+      else { const hit = ph.ray(at, back, want + 0.3, player.body); if (hit !== null) room = Math.min(room, hit - 0.25); } // a piedi fermano la vista anche tronchi e pali
+      const free = Math.max(0.02, Math.min(want, room)); // quasi zero, non zero: serve una direzione in cui guardare
       camDist = free < camDist ? free : camDist + (free - camDist) * (1 - Math.exp(-dt * 5));
       eye.copy(at).addScaledVector(back, camDist);
     }
     (car ? driver : player.model).detail(eye.distanceTo(focus) - (car ? 0 : 0.8));
     trees.reveal(car ? eye : null, first ? eye : at);
-    player.model.g.visible = !car && !first;
+    // con le spalle al muro la telecamera arriva addosso al personaggio: meglio non disegnarlo che mostrarne l'interno
+    player.model.g.visible = !car && !first && apart(eye, focus) > 0.55;
     if (car) { headlight.intensity = 260 * night; headlight.position.set(0, 0.35, -2.1).applyQuaternion(car.group.quaternion).add(car.group.position); headlight.target.position.set(0, -0.6, -14).applyQuaternion(car.group.quaternion).add(car.group.position); } else headlight.intensity = 0;
 
     streetTimer -= dt; edge -= dt;
