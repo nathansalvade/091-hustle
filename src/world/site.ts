@@ -21,7 +21,7 @@ type Level = number | ((x: number, z: number) => number);
 const level = (y: Level) => (typeof y === 'number' ? () => y : y);
 export type Band = [y0: number, y1: number, color: number, f: Finish];
 /** x centro, y davanzale. `stone`: cornice in pietra; `reveal`: imbotte metallica; `split`: ante; `bars`: traverse. */
-export interface Win { x: number; y: number; w: number; h: number; lit?: number; frame?: number; reveal?: number; stone?: number; sill?: boolean; split?: number; bars?: number[] }
+export interface Win { x: number; y: number; w: number; h: number; lit?: number; frame?: number; reveal?: number; stone?: number; sill?: boolean; split?: number; bars?: number[]; /** Solo il vano, senza infisso. */ empty?: boolean }
 export type Finish = keyof typeof FINISH;
 
 /** Un luogo: muratura (`w`, con finitura), metallo e luci (`s`), vetri, scritte e collisioni, uniti in poche maglie. */
@@ -84,7 +84,7 @@ export class Site {
       if (!solid(i, j - 1)) quad([a, c, e], [b, c, e], [b, c, z], [a, c, z]);
     }
     out.forEach((p, i) => { if (!p.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); this.w.put(g, bands[i][2], { hard: true, glow: FINISH[bands[i][3]] }); });
-    for (const w of wins) this.window(w, z, t);
+    for (const w of wins) if (!w.empty) this.window(w, z, t);
   }
   window(o: Win, z: number, t: number) {
     const { x, y, w, h } = o, s = this.s, frame = o.frame ?? 0x3a3d3f, r = o.reveal, top = y + h, back = z - t + 0.1;

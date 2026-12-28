@@ -133,7 +133,7 @@ async function places() {
   await page.goto(url);
   await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
   await page.click('#play');
-  const res = await page.evaluate(() => {
+  const res = await page.evaluate(async () => {
     const g = window.__gioco, p = g.player, log = []; g.input.lock = () => {};
     const hold = (k, on) => g.input.hold(k, on), tap = (k) => { hold(k, true); g.advance(0.05); hold(k, false); g.advance(0.1); };
     const check = (name, y, want) => { const ok = Math.abs(y - want) < 0.2; log.push(`${name}: quota ${y.toFixed(2)} (attesa ${want}) ${ok ? 'ok' : 'ERRATA'}`); return ok; };
@@ -168,9 +168,10 @@ async function places() {
     }
     ['KeyA', 'KeyD', 'KeyW', 'KeyS'].forEach((k) => hold(k, false));
     log.push(`sottopasso in auto: ${t.toFixed(0)} s, a ${g.car.position.x.toFixed(1)},${g.car.position.y.toFixed(2)},${g.car.position.z.toFixed(1)}`); ok.push(t < 60 && g.car.position.y < 5);
-    g.advance(0.2); g.view.override = null; g.draw();
+    g.advance(0.2); g.draw(); while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60)); g.draw();
     return { ok: ok.every(Boolean), log };
   });
+  await page.waitForTimeout(1200); // finisce la dissolvenza del menu
   await page.screenshot({ path: 'shots/bot-luoghi.png' });
   await page.close();
   console.log('== luoghi', res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'));

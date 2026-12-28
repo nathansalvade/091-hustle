@@ -38,15 +38,13 @@ export class Palacinema extends Site {
   private centre() {
     const z = 0.6, side = MID.filter((_, i) => i !== 3), bands: Band[] = [[2.6, Y + 1.17, BASE, 'ashlar'], [Y + 1.17, Y + 7.3, STONE, 'ashlar'], [Y + 7.3, Y + 17.07, PLASTER, 'plaster']];
     const wins = [...MID.map((x) => this.win(x, 13.3, 1.2, 1.95, { stone: undefined })), ...side.flatMap((x) => [this.win(x, 8.7, 1.2, 2.35), this.win(x, 5.23, 1.6, 1.25), this.door(x)]), this.win(AXIS, 7.95, 1.5, 3.1, { sill: false, bars: [2.3] })];
-    this.front(C0, AXIS - 1.9, z, bands, wins.filter((w) => w.x < AXIS - 2), 0.75); this.front(AXIS + 1.9, C1, z, bands, wins.filter((w) => w.x > AXIS + 2), 0.75);
-    // campata del portale: l'arco sta in un'unica lastra
-    this.front(AXIS - 1.9, AXIS + 1.9, z, [bands[2]], wins.filter((w) => Math.abs(w.x - AXIS) < 1), 0.75);
+    // l'arco del portale sta in un'unica lastra, dentro un vano lasciato libero
+    this.front(C0, C1, z, bands, [...wins, { x: AXIS, y: 2.6, w: 3.8, h: Y + 7.3 - 2.6, empty: true }], 0.75);
     this.at(AXIS - 1.9, 0, z, 0, () => this.wall(3.8, 2.6, Y + 7.3, 0.75, STONE, 'ashlar', [{ x: 1.9, y: 2.7, w: 2.5, h: Y + 5.14 - 2.7, arch: true }]));
     this.block(2.5, Y - 2.6, 1.3, AXIS, 2.6, 0.2, STONE, 'plain');
     this.s.glass(2.5, 5.2, AXIS, Y + 2.6, 0.12, 0.9); this.hide(2.5, 5.2, 0.1, AXIS, Y, 0);
     for (const x of [-1.2, -0.02, 1.2]) this.s.box(0.09, 3.85, 0.09, AXIS + x, Y + 1.93, 0.18, GOLD); this.s.box(2.5, 0.12, 0.09, AXIS, Y + 3.86, 0.18, GOLD);
     this.block(0.55, 0.85, 0.4, AXIS, Y + 4.95, z + 0.12, STONE, 'plain', false);
-    for (const x of [C0 + 0.225, C1 - 0.225]) this.block(0.45, Y + 17.07 - 2.6, 0.6, x, 2.6, 0.3, PLASTER, 'plaster');
     // cantonali a denti alterni sulle due facce dello spigolo
     for (const [x, s] of [[C0, 1], [C1, -1]]) for (let i = 0, y = 7.32; y < 15.4; i++, y += 0.48) { const w = i % 2 ? 0.62 : 0.98; this.block(w + 0.07, 0.44, 0.09, x + s * (w - 0.07) / 2, Y + y, z + 0.035, STONE, 'plain', false); this.block(0.09, 0.44, 0.62, x - s * 0.035, Y + y, 0.32, STONE, 'plain', false); }
     this.courses(C0 - 0.08, C1 + 0.08, z, [[7.3, 0.22, 0.12], [8.4, 0.18, 0.14], [12.74, 0.16, 0.08], [15.5, 0.24, 0.1]]);
