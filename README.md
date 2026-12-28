@@ -57,6 +57,8 @@ In auto, dall'esterno, la visuale cambia direzione solo con il mouse o la levett
 
 Vicino alla partenza aspettano una berlina, una supercar e un SUV; le altre auto sono in sosta negli stalli: si può salire su tutte. Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo, poi rilascialo e resta sul gas. L'auto controsterza un po' da sola; lasciando il gas si raddrizza. Le gomme che strisciano lasciano le tracce nere sull'asfalto.
 
+Con la mappa grande aperta il mouse è libero; M o Esc la chiudono e si torna al gioco.
+
 Nel menu si usano mouse, frecce e Invio, oppure levetta sinistra e A; Esc o B tornano indietro.
 
 Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va ancora a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
@@ -105,7 +107,7 @@ npm run dev
 | `npm run desktop` | Gioco in Electron |
 | `npm run lint`, `npm run typecheck`, `npm test` | Controlli della CI |
 | `npm run dist` | Pacchetti per il sistema in uso, in `release/` |
-| `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto, e attraversa la stazione, il sottopasso della rotonda e gli altri luoghi modellati (serve Playwright) |
+| `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto, e attraversa la stazione, il sottopasso della rotonda e gli altri luoghi modellati; prova anche telecamera sotto gli archi, mappa ed Esc (serve Playwright) |
 | `node tools/shots.mjs shots` | Screenshot di controllo (serve Playwright) |
 | `node tools/cabin.mjs shots` | Screenshot dall'abitacolo e da fuori, su Via Luini, Viale Balli e Via Stazione (serve Playwright) |
 | `node tools/fisica.mjs` | Misura contatto delle ruote, assetto, frenata, cordoli e stabilità della telecamera (serve Playwright) |

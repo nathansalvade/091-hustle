@@ -28,7 +28,7 @@
 | Rapier, veicolo a raggi | Guida stabile e semplice |
 | Aderenza delle gomme calcolata in `car.ts`, a Rapier restano le sospensioni | Il modello di Rapier non distingue gomma che rotola e gomma che striscia: senza, niente derapata controllabile |
 | Derapata assistita (controsterzo parziale, limite all'angolo) | Con la tastiera lo sterzo è tutto o niente: senza aiuto ogni derapata finisce in testacoda |
-| Strisce in un unico nastro da 6.000 tratti | Una sola maglia; le più vecchie lasciano il posto alle nuove |
+| Strisce in un unico nastro da 6.000 tratti, divisi solo sui gradini | Una sola maglia; le più vecchie lasciano il posto alle nuove. Il segno segue il suolo che si vede, non la rampa invisibile che aiuta le ruote a salire sui cordoli |
 | Auto e personaggio modellati nel codice | Nessun modello o licenza esterna; forme inventate, nessuna marca |
 | Volto del personaggio inventato | Partito da foto di riferimento, poi cambiato in capelli, occhi, naso e mandibola: non ritrae una persona. I lineamenti sono misure in `src/game/figure.ts`; le foto non entrano nel repository |
 | Carrozzeria come superficie unica con vetri, fari e giunti proiettati | Riflessi continui e bordi netti con poche maglie; oltre 50 m un modello più leggero |
@@ -37,6 +37,9 @@
 | Suoni sintetizzati | Nessun file o licenza esterna |
 | Visuale esterna in auto con direzione assoluta | La cambia solo chi gioca; distanza fissa di 7 m, quota smorzata |
 | Visuale interna solidale all'auto | Con la direzione assoluta in curva si finiva a guardare il montante o il sedile |
+| Telecamera a piedi con una sfera, come in auto; personaggio nascosto sotto 55 cm | Un raggio solo passa accanto agli spigoli e la visuale finiva dentro muri e archi |
+| Faro più debole e più largo quando c'è un ostacolo vicino | A pochi metri la luce piena satura e lascia una macchia bianca |
+| Ombre con scarto minimo (0,00006) e materiali del personaggio a due facce | Con lo scarto di prima l'ombra partiva a 36 cm dai piedi |
 | Piante trasparenti nello shader, edifici con una sfera | Le chiome non hanno collisioni; tronchi e pali non fanno scattare la telecamera |
 | Pausa senza ridisegno | La scena è ferma: si sfoca un solo fotogramma |
 | Dissolvenze con una copia dell'ultimo fotogramma | Non serve disegnare due vedute insieme |

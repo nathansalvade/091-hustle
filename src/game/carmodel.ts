@@ -155,6 +155,8 @@ function draw(type: CarType, sh: Shell) {
 const tag = (g: THREE.BufferGeometry, free: number) => { const o = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'aFlank'].includes(k)) o.deleteAttribute(k); if (!o.getAttribute('aFlank')) o.setAttribute('aFlank', new THREE.BufferAttribute(new Float32Array(o.getAttribute('position').count), 1)); o.setAttribute('aFree', new THREE.BufferAttribute(new Float32Array(o.getAttribute('position').count).fill(free), 1)); return o; };
 const mirror = (f: (side: number) => THREE.BufferGeometry[]) => [-1, 1].flatMap(f);
 const lump = (rx: number, ry: number, rz: number, x: number, y: number, z: number) => new THREE.SphereGeometry(1, 20, 14).scale(rx, ry, rz).translate(x, y, z);
+/** Guscio squadrato con spigoli tondi. */
+const shell = (rx: number, ry: number, rz: number, x: number, y: number, z: number) => { const g = new THREE.SphereGeometry(1, 28, 20), p = g.getAttribute('position'), f = (v: number) => Math.sign(v) * Math.abs(v) ** 0.45; for (let i = 0; i < p.count; i++) p.setXYZ(i, f(p.getX(i)) * rx, f(p.getY(i)) * ry, f(p.getZ(i)) * rz); g.computeVertexNormals(); return g.translate(x, y, z); };
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, tilt = 0) => new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z);
 
 /** Listello liscio lungo una serie di punti. */
@@ -207,8 +209,8 @@ function build(type: CarType) {
   }
   // specchietti, maniglie, tergicristalli
   const mz = s.glass.side[0] + (type === 'supercar' ? 0.36 : 0.22), my = sh.shoulder(mz) + 0.12, mx = sh.side(mz, my - 0.02);
-  body.push(tag(sh.mesh(84, 46), 0), ...mirror((k) => [tag(lump(0.115, 0.068, 0.062, k * (mx + 0.13), my + 0.02, mz), 1)]));
-  dark.push(...mirror((k) => [coat(box(0.12, 0.022, 0.05, k * (mx + 0.03), my - 0.035, mz + 0.01), 0x0d0e0f, 0.5), coat(lump(0.092, 0.05, 0.02, k * (mx + 0.13), my + 0.02, mz + 0.047), 0x7f8d96, 0.05, 1)]));
+  body.push(tag(sh.mesh(84, 46), 0), ...mirror((k) => [tag(shell(0.105, 0.068, 0.06, k * (mx + 0.13), my + 0.02, mz), 1)]));
+  dark.push(...mirror((k) => [coat(box(0.12, 0.022, 0.05, k * (mx + 0.03), my - 0.035, mz + 0.01), 0x0d0e0f, 0.5), coat(shell(0.092, 0.055, 0.006, k * (mx + 0.13), my + 0.02, mz + 0.06), 0x7f8d96, 0.05, 1)]));
   for (const hz of s.glass.pillar === null ? [0.42] : [s.glass.pillar - 0.16, s.rear - 0.32]) { const hy = sh.shoulder(hz) - 0.115; body.push(...mirror((k) => [tag(new THREE.CapsuleGeometry(0.0135, 0.15, 4, 10).rotateX(Math.PI / 2).scale(1.3, 1, 1).translate(k * (sh.side(hz, hy) + 0.014), hy, hz), 1)])); }
   dark.push(...[0.12, -0.5].map((x) => { const z = s.glass.front[0] + 0.05, a = new THREE.Vector3(x, sh.roof(z, Math.abs(x)) + 0.012, z), b = new THREE.Vector3(x + 0.5, sh.roof(z + 0.1, Math.abs(x + 0.5)) + 0.014, z + 0.1), d = b.clone().sub(a); return coat(new THREE.BoxGeometry(0.014, d.length(), 0.012).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), 0x0a0b0c, 0.7); }));
   const pipe = (x: number, y: number, z: number, r: number) => [coat(new THREE.CylinderGeometry(r, r, 0.14, 20, 1, true).rotateX(Math.PI / 2).translate(x, y, z), 0xb9bdc0, 0.2, 1), coat(new THREE.CylinderGeometry(r * 0.86, r * 0.86, 0.02, 20).rotateX(Math.PI / 2).translate(x, y, z + 0.045), 0x050505, 0.95)], end = s.z1 + s.tail;
@@ -235,7 +237,7 @@ function build(type: CarType) {
   const plate = (y: number, front: boolean) => { let z = 0; const p = sh.mesh(40, 28).getAttribute('position'); for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.2 && Math.abs(p.getY(i) - y) < 0.1) z = front ? Math.min(z, p.getZ(i)) : Math.max(z, p.getZ(i)); return z + (front ? -0.012 : 0.008); };
   const py = type === 'suv' ? [0.56, 0.79] : type === 'supercar' ? [0.36, 0.5] : [0.4, 0.69];
   const plates = mergeGeometries([new THREE.PlaneGeometry(0.4, 0.1).rotateY(Math.PI).translate(0, py[0], plate(py[0], true)), new THREE.PlaneGeometry(0.4, 0.1).translate(0, py[1], plate(py[1], false))])!;
-  return { spec: s, body: mergeGeometries(body)!, dark: mergeGeometries(dark)!, far, farWheel, steer, wheelAt: new THREE.Vector3(sx, dash - 0.155, Math.max(wz, gz + 0.62)), dials: new THREE.Vector3(sx, dash + 0.018, gz + 0.5), wheel: w, plates, sheet: typeof document === 'undefined' ? null : draw(type, sh) };
+  return { spec: s, body: mergeGeometries(body)!, dark: mergeGeometries(dark)!, far, farWheel, steer, wheelAt: new THREE.Vector3(sx, dash - 0.05, Math.max(wz, gz + 0.62)), dials: new THREE.Vector3(sx, dash - 0.012, gz + 0.505), wheel: w, plates, sheet: typeof document === 'undefined' ? null : draw(type, sh) };
 }
 const kits = new Map<CarType, ReturnType<typeof build>>();
 const kit = (t: CarType) => { let k = kits.get(t); if (!k) kits.set(t, k = build(t)); return k; };
@@ -269,8 +271,8 @@ function skin(type: CarType, pass: 'vernice' | 'vetri' | 'dentro' | 'lontano' | 
       if(on.y<-.75&&solid>.5){ mk=vec4(1.,0.,0.,1.); ck=vec4(.01); }
       float trim=mk.r, glass=mk.g, lamp=mk.b;
       ${pass === 'dentro' ? `
-      // da dentro il montante e' snello: la cornice nera attorno ai vetri si vede solo da fuori
-      float slim=solid*step(${(s.glass.front[0] + 0.03).toFixed(2)},vP.z)*step(vP.z,${(s.glass.front[1] + 0.02).toFixed(2)})*max(EDGE(vFlank-11.42),EDGE(11.12-vFlank)*EDGE(vP.y-(${(sh.shoulder(-0.6) + 0.05).toFixed(2)}))*EDGE(vP.z-(${(s.glass.side[0] + 0.05).toFixed(2)})));
+      // da dentro il montante e' snello: la cornice nera attorno ai vetri si vede solo da fuori, fino al montante centrale
+      float slim=solid*step(${(s.glass.front[0] + 0.03).toFixed(2)},vP.z)*max(EDGE(vFlank-11.42)*step(vP.z,${(s.glass.front[1] + 0.02).toFixed(2)}),EDGE(11.12-vFlank)*step(vP.z,${((s.glass.pillar ?? 0.55) - 0.05).toFixed(2)})*EDGE(vP.y-(${(sh.shoulder(-0.6) + 0.05).toFixed(2)}))*EDGE(vP.z-(${(s.glass.side[0] + 0.05).toFixed(2)})));
       diffuseColor.a=min(1.-slim,EDGE(.5-glass)); if(diffuseColor.a<.02) discard;` : ''}
       ${pass === 'vetri' ? 'if(glass<.5||vFree>.5) discard;' : pass === 'lontano' || pass === 'sosta' || pass === 'dentro' ? '' : 'if(glass>.5) discard;'}
       ${painted ? `diffuseColor.rgb=mix(diffuseColor.rgb${pass === 'sosta' ? '*vColor.rgb' : ''},ck.rgb,trim);` : pass === 'dentro' ? `if(vFree>.5) discard;
