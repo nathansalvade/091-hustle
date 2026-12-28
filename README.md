@@ -1,8 +1,8 @@
 # Locarno 3D
 
-Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
+Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. In città si incontrano passanti, ciclisti e animali, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
 
-![Piazza Grande](docs/img/piazza.jpg)
+![Piazza Grande, con passanti e cani](docs/img/piazza.jpg)
 ![Locarno dall'alto](docs/img/alto.jpg)
 
 ## Installare
@@ -32,7 +32,7 @@ Nel menu, in basso a destra, **Aggiorna** controlla se su GitHub c'è una versio
 - **Windows:** il gioco scarica l'aggiornamento, si chiude, si aggiorna e si riapre. Scarica solo le parti cambiate; se non è possibile, scarica il pacchetto intero.
 - **macOS:** si apre la pagina della release, da cui scaricare il nuovo `.dmg`. L'installazione automatica richiederebbe un certificato Apple a pagamento.
 
-La versione 0.1.0 non ha questo tasto: la 0.1.1 va scaricata a mano una volta.
+La versione 0.1.0 non ha questo tasto: chi ce l'ha deve scaricare a mano la versione più recente.
 
 Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256SUMS.txt` nella release.
 
@@ -55,13 +55,17 @@ Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256S
 
 In auto, dall'esterno, la visuale cambia direzione solo con il mouse o la levetta destra: non segue le curve e non torna da sola dietro l'auto. Dall'abitacolo invece gira con l'auto e il mouse sposta lo sguardo.
 
-Vicino alla partenza aspettano una berlina, una supercar e un SUV; le altre auto sono in sosta negli stalli: si può salire su tutte. Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo, poi rilascialo e resta sul gas. L'auto controsterza un po' da sola; lasciando il gas si raddrizza. Le gomme che strisciano lasciano le tracce nere sull'asfalto.
+Vicino alla partenza aspettano una berlina, una supercar e un SUV; le altre auto, comprese compatte, utilitarie e furgoni, sono in sosta negli stalli: si può salire su tutte. Autobus, moto, scooter e biciclette invece non si guidano.
+
+I passanti si scansano da soli, i gatti scappano e i piccioni si alzano in volo se ti avvicini. Cigni, anatre e gabbiani stanno sul lago.
+
+Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo, poi rilascialo e resta sul gas. L'auto controsterza un po' da sola; lasciando il gas si raddrizza. Le gomme che strisciano lasciano le tracce nere sull'asfalto.
 
 Con la mappa grande aperta il mouse è libero; M o Esc la chiudono e si torna al gioco.
 
 Nel menu si usano mouse, frecce e Invio, oppure levetta sinistra e A; Esc o B tornano indietro.
 
-Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va ancora a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
+Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va ancora a scatti, scegli **Impostazioni → Qualità grafica → Bassa**: riduce anche il numero di persone e animali.
 
 ## Che cosa è fedele e che cosa è approssimato
 
@@ -81,9 +85,9 @@ Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va an
 | Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
 | Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
 | Veicoli | – | Dieci modelli inventati: sei auto guidabili, autobus, moto, scooter e biciclette; targhe di fantasia; quali stalli sono occupati |
-| Persone e animali | Camminano su vie, marciapiedi e strisce della mappa | Tutto il resto: aspetto, numero, percorsi. Non ritraggono nessuno |
+| Persone e animali | Vie, vialetti e strisce su cui si muovono i passanti; panchine e riva del lago | Aspetto, numero, percorsi e comportamento. Non ritraggono nessuno |
 
-La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
+La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. Non c'è traffico: si muovono solo pedoni e ciclisti. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
 
 ## Sviluppare
 
@@ -121,7 +125,7 @@ npm run dev
 
 ### Rigenerare i dati
 
-I dati convertiti (circa 58 MB) sono in `public/data`, in Git LFS. Per ricrearli servono Python 3.12 o successivo e circa 5 GB liberi: lo script scarica circa 4 GB da swisstopo e OpenStreetMap.
+I dati convertiti della città (circa 60 MB) sono in `public/data`, in Git LFS. Per ricrearli servono Python 3.12 o successivo e circa 5 GB liberi: lo script scarica circa 4 GB da swisstopo e OpenStreetMap.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate && pip install -r tools/pipeline/requirements.txt
@@ -131,6 +135,10 @@ python tools/pipeline/build.py
 ```
 
 Se un download non riesce, lo script si ferma e indica il file esatto da scaricare a mano. Per ripartire da un passo: `python tools/pipeline/build.py ground`. OpenStreetMap cambia nel tempo, quindi il risultato può differire leggermente.
+
+### Rigenerare persone, veicoli e animali
+
+I modelli (circa 45 MB) sono in `public/data/vivi`, anch'essi in Git LFS. Li producono gli script Python di `tools/modelli`: requisiti, fonti e comandi sono in [tools/modelli/README.md](tools/modelli/README.md).
 
 ### Aggiungere zone della città
 
@@ -146,6 +154,7 @@ Con Claude Code basta scrivere **«Pubblica la versione»** (con il numero, se s
 
 - © swisstopo: swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D ([condizioni](https://www.swisstopo.admin.ch/it/condizioni-generali-dutilizzo-ogd))
 - © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`) restano sotto ODbL.
+- Persone: corpi, volti, capelli e parte degli abiti da [MakeHuman](https://files.makehumancommunity.org/) e dalla sua comunità, CC0 1.0 (autori in `public/licenze/MakeHuman-CC0.txt`). Veicoli e animali sono modelli originali
 - Three.js (MIT), Rapier (Apache 2.0), Electron ed electron-updater (MIT)
 - Caratteri del menu: Bodoni Moda e Jost, SIL Open Font License 1.1 (testi in `public/licenze`)
 
