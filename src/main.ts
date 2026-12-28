@@ -25,7 +25,7 @@ import { Parked } from './game/parked';
 import { Figure } from './game/figure';
 import { look } from './game/folk';
 import { Crowd } from './game/crowd';
-import { lanes, walkways } from './game/paths';
+import { lanes, quiet, walkways } from './game/paths';
 import { Fauna } from './game/fauna';
 import { Riders } from './game/riders';
 import { Standing } from './game/standing';
@@ -119,7 +119,7 @@ async function main() {
   // persone: la rete pedonale viene dalla mappa, gli aspetti si caricano mentre si gioca gia'
   const closed = (x: number, z: number) => taken(x, z) || covered(x, z) || x < W + 6 || x > E - 6 || z < N + 6 || z > S - 6;
   const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), riders = new Riders(ph, lanes(map.roads), height, closed);
-  const fauna = new Fauna(ph, crowd, walks, map.lake, map.lakeY, height, closed);
+  const fauna = new Fauna(ph, crowd, walks, quiet(walks, map.roads), map.lake, map.lakeY, height, closed);
   fauna.group.name = 'animali'; standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; scene.add(standing.group, crowd.group, riders.group, fauna.group);
   const alive = crowd.load().then(() => fauna.load()).then(() => riders.load(['turista', 'ragazza', 'studente', 'sportiva'])); alive.catch((e) => console.error(e));
   const dials = new Dials(), driver = new Figure(hero), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { lanes, walkways } from '../src/game/paths';
+import { lanes, quiet, walkways } from '../src/game/paths';
 import { Body, type Kind } from '../src/game/fur';
 import { gaitLength, trot } from '../src/game/fauna';
 import { Figure } from '../src/game/figure';
@@ -23,6 +23,7 @@ describe('rete pedonale', () => {
     expect(jump([])).toHaveLength(0); const j = jump([[50, 0, 0, 0]]); expect(j.length).toBeGreaterThan(0); for (const k of j) { expect(k.cross).toBe(true); expect(Math.abs(k.x - 50)).toBeLessThan(10); }
   });
   it('ignora le strade in galleria e non fa pedalare sulle strade principali', () => { expect(walkways([road('footway', 2, [[0, 0], [20, 0]], 1)], [], () => true)).toHaveLength(0); expect(lanes([main])).toHaveLength(0); });
+  it('i piccioni stanno lontani dalla carreggiata', () => { const n = walkways([main, road('footway', 2, [[50, -40], [50, 40]])], [[50, 0, 0, 0]], () => true), c = quiet(n, [main]); expect(c.size).toBeGreaterThan(3); for (const k of c) expect(Math.abs(k.z)).toBeGreaterThan(8); });
   it('ogni collegamento vale nei due versi', () => { const n = walkways([main, road('footway', 2, [[50, -30], [50, 30]])], [[50, 0, 0, 0]], () => true); n.forEach((a, i) => a.links.forEach((l) => expect(n[l.to].links.some((o) => o.to === i)).toBe(true))); });
 });
 

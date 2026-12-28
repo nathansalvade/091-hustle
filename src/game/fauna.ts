@@ -48,7 +48,7 @@ export class Fauna {
   private readonly r = random(77); private readonly a = new THREE.Vector3(); private readonly b = new THREE.Vector3(); private readonly frustum = new THREE.Frustum(); private readonly m = new THREE.Matrix4(); private readonly ball = new THREE.Sphere(new THREE.Vector3(), 1);
   private readonly flocks = [0, 1].map(() => ({ x: 1e9, z: 1e9 })); private readonly shore: { x: number; z: number }[] = []; private near: Node[] = []; private seen = new THREE.Vector2(1e9, 0);
 
-  constructor(private readonly ph: Physics, private readonly crowd: Crowd, private readonly nodes: readonly Node[], lake: readonly (readonly (readonly [number, number])[])[], private readonly lakeY: number, private readonly height: (x: number, z: number) => number, private readonly closed: (x: number, z: number) => boolean) {
+  constructor(private readonly ph: Physics, private readonly crowd: Crowd, private readonly nodes: readonly Node[], private readonly calm: ReadonlySet<Node>, lake: readonly (readonly (readonly [number, number])[])[], private readonly lakeY: number, private readonly height: (x: number, z: number) => number, private readonly closed: (x: number, z: number) => boolean) {
     LAKE.value = lakeY;
     // specchi d'acqua vicini alla riva, dove il fondo e' abbastanza basso
     for (const l of lake) for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i], d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 10); for (let k = 0; k < n; k++) for (const s of [-1, 1]) { const x = ax + (bx - ax) * k / n - (bz - az) / (d || 1) * 13 * s, z = az + (bz - az) * k / n + (bx - ax) / (d || 1) * 13 * s; if (this.wet(x, z)) this.shore.push({ x, z }); } }
@@ -102,7 +102,7 @@ export class Fauna {
       const n = this.near[Math.floor(r() * this.near.length)]; if (!n) return; const g = r() * TAU, x = n.x + Math.cos(g) * 2.5, z = n.z + Math.sin(g) * 2.5, y = this.height(x, z);
       if (this.hidden(x, y, z, v) && Math.abs(y - this.height(n.x, n.z)) < 0.5 && this.stands(x, z)) this.place(a, x, y, z);
     } else if (a.kind === 'doves') {
-      const f = this.flocks[a.group]; if (Math.hypot(f.x - v.x, f.z - v.z) > 100) { const n = this.near[Math.floor(r() * this.near.length)]; if (!n || n.links.some((l) => l.cross) || !this.plaza(n.x, n.z) || !this.hidden(n.x, this.height(n.x, n.z), n.z, v)) return; f.x = n.x; f.z = n.z; }
+      const f = this.flocks[a.group]; if (Math.hypot(f.x - v.x, f.z - v.z) > 100) { const n = this.near[Math.floor(r() * this.near.length)]; if (!n || !this.calm.has(n) || !this.plaza(n.x, n.z) || !this.hidden(n.x, this.height(n.x, n.z), n.z, v)) return; f.x = n.x; f.z = n.z; }
       const g = r() * TAU, d = Math.sqrt(r()) * 3.5, x = f.x + Math.cos(g) * d, z = f.z + Math.sin(g) * d; if (this.stands(x, z)) this.place(a, x, this.height(x, z), z);
     } else {
       const l = this.shore.filter((s) => { const d = Math.hypot(s.x - v.x, s.z - v.z); return d < 150 && d > 12; }), s = l[Math.floor(r() * l.length)]; if (!s) return;
@@ -137,7 +137,7 @@ export class Fauna {
     }
     if (this.threat(a.pos, v, 3.2)) {
       // il primo che si alza porta con se' lo stormo in un'altra piazzola
-      let n: { x: number; z: number } | null = null; for (let i = 0; i < 30 && !n; i++) { const c = this.near[Math.floor(this.r() * this.near.length)], d = c ? Math.hypot(c.x - a.pos.x, c.z - a.pos.z) : 0; if (c && d > 14 && d < 45 && !c.links.some((l) => l.cross) && this.plaza(c.x, c.z)) n = c; }
+      let n: { x: number; z: number } | null = null; for (let i = 0; i < 30 && !n; i++) { const c = this.near[Math.floor(this.r() * this.near.length)], d = c ? Math.hypot(c.x - a.pos.x, c.z - a.pos.z) : 0; if (c && d > 14 && d < 45 && this.calm.has(c) && this.plaza(c.x, c.z)) n = c; }
       if (n) { f.x = n.x; f.z = n.z; }
       for (const o of this.all) if (o.kind === 'doves' && o.live && o.group === a.group && o.mood !== 'vola') { const g = this.r() * TAU, d = Math.sqrt(this.r()) * 2.8, x = n ? n.x + Math.cos(g) * d : o.pos.x, z = n ? n.z + Math.sin(g) * d : o.pos.z; o.from.copy(o.pos); o.goal.set(x, this.height(x, z), z); o.span = 2.2 + o.from.distanceTo(o.goal) / 9 + this.r() * 0.9; o.timer = o.span; o.mood = 'vola'; }
       return;

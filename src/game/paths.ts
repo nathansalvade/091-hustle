@@ -76,3 +76,13 @@ export function lanes(roads: readonly Road[]): Node[] {
   for (const r of roads) if (!r.u && keep.has(r.k) && r.k !== 'primary') { let last = -1; for (const [x, z] of trace(r.p, 0)) { const n = net.add(x, z, 0.4); if (last >= 0) net.link(last, n); last = n; } }
   return net.nodes;
 }
+
+/** Punti della rete lontani dalle carreggiate: piazze, vialetti, parchi. */
+export function quiet(nodes: readonly Node[], roads: readonly Road[], gap = 4.5): Set<Node> {
+  const out = new Set(nodes), cells = new Map<string, Node[]>(), key = (x: number, z: number) => `${Math.floor(x / CELL)}_${Math.floor(z / CELL)}`;
+  for (const n of nodes) { const k = key(n.x, n.z), l = cells.get(k); if (l) l.push(n); else cells.set(k, [n]); }
+  for (const r of roads) if (!r.u && DRIVE.has(r.k) && r.k !== 'living_street') for (const [x, z] of trace(r.p, 0)) {
+    const far = r.w / 2 + gap + STEP / 2; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const n of cells.get(key(x + i * CELL, z + j * CELL)) ?? []) if (Math.hypot(n.x - x, n.z - z) < far) out.delete(n);
+  }
+  return out;
+}
