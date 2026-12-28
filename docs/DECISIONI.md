@@ -45,6 +45,13 @@
 | Quota dei binari da una mediana per tratti | Il rilievo a 1 m contiene gobbe da traversine e veicoli: seguendolo i binari sembrano storti |
 | Marchi ferroviari e commerciali inventati (`names.ts`) | Niente loghi registrati; stessa lunghezza e formato degli originali. Restano veri i nomi di città, vie e destinazioni |
 | Misure della stazione da ortofoto e DSM, dettagli da foto | Le foto sono solo riferimento visivo: nessuna è inclusa nel gioco |
+| Luoghi modellati uno per uno: misure in `sites.ts`, attrezzi in `site.ts`, un file per luogo | Per aggiungerne uno bastano pianta, quote e una classe; `cut` toglie l'edificio generico, `taken` alberi e arredi in conflitto |
+| Scavi al caricamento, con la superficie di sopra conservata nel tassello | Il terreno è una sola altezza per punto: sotto la rotatoria serve anche il pavimento. La strada sopra il vuoto diventa una maglia con lo stesso materiale e la sua collisione |
+| Quota di un punto coperto = strada sopra; «R» usa il suolo sotto l'auto | Mappa, alberi e arredi vogliono la strada; un'auto nel sottopasso deve restarci |
+| Finiture murarie nello shader, scelte da un numero nel colore del vertice | Mattoni, bugnato, casseforme e cubetti senza texture né maglie in più; un solo materiale per tutti i luoghi |
+| Rivestimento dorato con fori veri solo da vicino | Oltre qualche decina di metri i fori sono più piccoli di un pixel e farebbero sfarfallio |
+| Insegna «Palacinema Locarno» con nome vero e carattere diverso; Centro professionale senza stemma | Richiesta di chi possiede il progetto; gli altri marchi restano inventati |
+| Rotonda e sottopasso dalle tavole pubbliche del Comune, Palacinema dai prospetti pubblicati | Documenti e foto sono solo riferimento per le misure: nessuno è incluso |
 
 ## Controllo dell'allineamento
 

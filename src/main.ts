@@ -5,10 +5,15 @@ import { Terrain } from './world/terrain';
 import { Sky } from './world/sky';
 import { makeWater } from './world/water';
 import { Buildings } from './world/buildings';
-import { Trees } from './world/trees';
+import { K, Trees } from './world/trees';
 import { Props } from './world/props';
 import { Streets } from './world/streets';
 import { Station } from './world/station';
+import { siteMaterials } from './world/site';
+import { Rotonda } from './world/rotonda';
+import { Palacinema } from './world/palacinema';
+import { Cpt } from './world/cpt';
+import { covered, taken } from './world/sites';
 import { Physics } from './game/physics';
 import { Input } from './game/input';
 import { Player } from './game/player';
@@ -61,28 +66,34 @@ async function main() {
   const ph = await step(Physics.create());
   const terrain = new Terrain(meta, detail);
   await step(terrain.load());
+  // luoghi modellati a mano: portano le proprie piante, quindi vengono prima degli alberi
+  const paints = siteMaterials(detail), ground = { ph, detail, heights: terrain.heights, lids: terrain.lids };
+  await document.fonts.load("800 60px 'Bodoni Moda'").catch(() => undefined); // l'insegna si disegna una volta sola
+  const sites = [Rotonda, Palacinema, Cpt].map((S) => new S(ground, paints));
   const buildings = new Buildings(meta, detail, terrain.overviewTexture);
   const trees = new Trees(), props = new Props(ph, detail), streets = new Streets(meta, terrain.heights, detail, ph);
   // letture e decodifiche partono insieme: mentre una aspetta il disco, le altre lavorano
-  const loads = [buildings.load(), buildings.loadFar(), trees.load(), streets.load()] as const;
+  const loads = [buildings.load(), buildings.loadFar(), trees.load((t) => (taken(t.x, t.z) ? null : Math.hypot(t.x + 368, t.z - 281) < 50 ? { ...t, kind: K.Plane } : t), sites.flatMap((s) => s.plants)), streets.load()] as const;
   for (const l of loads) l.catch(() => undefined); // l'errore arriva comunque all'attesa qui sotto
   await step(loads[0], 0.2);
   const far = await step(loads[1]);
   await step(loads[2]); await step(loads[3]);
   props.build(propsData, map, (x, z) => streets.lift(x, z));
   const station = await step(new Station(detail, ph), 0.04);
-  props.lamps.push(...station.lamps);
+  props.lamps.push(...station.lamps, ...sites.flatMap((s) => s.lamps)); props.under.push(...sites.flatMap((s) => s.under));
+  const places = new THREE.Group(); places.add(...sites.map((s) => s.group));
   const water = makeWater(map.lakeY, detail);
   const sky = new Sky(renderer, scene, q.shadow);
-  Object.entries({ terreno: terrain.group, strade: streets.group, edifici: buildings.group, sfondo: far, alberi: trees.group, arredo: props.group, stazione: station.group, lago: water.mesh }).forEach(([n, o]) => { o.name = n; });
-  scene.add(terrain.group, streets.group, buildings.group, far, trees.group, props.group, station.group, water.mesh);
+  Object.entries({ terreno: terrain.group, strade: streets.group, edifici: buildings.group, sfondo: far, alberi: trees.group, arredo: props.group, stazione: station.group, luoghi: places, lago: water.mesh }).forEach(([n, o]) => { o.name = n; });
+  scene.add(terrain.group, streets.group, buildings.group, far, trees.group, props.group, station.group, places, water.mesh);
   for (const m of far.children as THREE.Mesh[]) if (m.name === 'near' || m.name === 'horizon') { const c = new THREE.Mesh(m.geometry, m.material); c.position.copy(m.position); c.scale.copy(m.scale); sky.addToReflections(c); }
 
   terrain.heights.all().forEach((t) => ph.heightfield(t));
+  terrain.lids.splice(0).forEach((p) => ph.mesh({ positions: p, indices: Uint32Array.from({ length: p.length / 3 }, (_, i) => i) }));
   buildings.solids.splice(0).forEach((s) => ph.mesh(s));
-  for (const g of [streets.group, buildings.group, far, station.group]) release(g);
+  for (const g of [streets.group, buildings.group, far, station.group, places]) release(g);
   canvas.addEventListener('webglcontextrestored', () => location.reload()); // le maglie liberate si possono solo ricaricare
-  for (const t of trees.list) ph.cylinder(t.x, t.y - 0.5, t.z, t.kind === 4 || t.kind === 7 ? 0.3 : Math.min(0.5, Math.max(0.14, t.r * 0.05)), t.kind === 4 || t.kind === 7 ? t.h + 0.5 : 4);
+  for (const t of trees.list) if (!t.soft) ph.cylinder(t.x, t.y - 0.5, t.z, t.kind === 4 || t.kind === 7 ? 0.3 : Math.min(0.5, Math.max(0.14, t.r * 0.05)), t.kind === 4 || t.kind === 7 ? t.h + 0.5 : 4);
   const { area: a, origin: o } = meta, W = a.eMin - o.e + 1, E = a.eMax - o.e - 1, N = -(a.nMax - o.n) + 1, S = -(a.nMin - o.n) - 1;
   ph.wall([W, N], [E, N], -20, 260, 1); ph.wall([W, S], [E, S], -20, 260, 1); ph.wall([W, N], [W, S], -20, 260, 1); ph.wall([E, N], [E, S], -20, 260, 1);
 
@@ -94,7 +105,7 @@ async function main() {
   // una berlina, una supercar e un SUV pronti accanto alla partenza; le altre stanno negli stalli e nei parcheggi OSM
   const spots: [number, number, number, CarType][] = [[191, -307, 0.35 + Math.PI, 'berlina'], [209.8, -307.2, 1.85, 'supercar'], [219.4, -313.2, 1.85, 'suv']];
   const cars = spots.map(([x, z, yaw, type]) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); return c; });
-  const lots = propsData.cars.filter(([x, , z]) => propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
+  const lots = propsData.cars.filter(([x, , z]) => !taken(x, z) && propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
   const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
   parked.group.name = 'sosta'; scene.add(parked.group);
   const dials = new Dials(), driver = new Figure(), skids = new Skids(), smoke = new Smoke();
@@ -192,7 +203,8 @@ async function main() {
     if (act.reset && car) {
       // marciapiedi e ponti stanno sopra il terreno: conta la superficie sotto l'auto
       const p = car.position, drop = ph.ray({ x: p.x, y: p.y + 0.6, z: p.z }, { x: 0, y: -1, z: 0 }, 4, car.body);
-      car.upright(p.x, Math.max(height(p.x, p.z), drop === null ? p.y - 1 : p.y + 0.6 - drop), p.z, car.yaw);
+      const under = drop === null ? p.y - 1 : p.y + 0.6 - drop, up = height(p.x, p.z);
+      car.upright(p.x, drop !== null && covered(p.x, p.z) && under < up - 2 ? under : Math.max(up, under), p.z, car.yaw);
     }
     if (menu.settings.dayMinutes) hour = (hour + (dt * 24) / (menu.settings.dayMinutes * 60)) % 24;
     pitch = Math.max(-1.2, Math.min(1.35, pitch + act.lookY));
@@ -273,7 +285,7 @@ async function main() {
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked);
     buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
-    props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); buildings.cull(c.x, c.z);
+    props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); for (const s of sites) s.update(c, sky.night); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
     if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, reach, dots, false, player.yaw);

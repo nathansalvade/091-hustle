@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buffer, texture, type WorldMeta } from './data';
 import type { Detail } from './detail';
 import { Windows } from './windows';
-import { cutAll } from './railway';
+import { cutAll } from './sites';
 
 const loader = new GLTFLoader();
 const parse = async (p: string) => (await loader.parseAsync(await buffer(p), '')).scene;
