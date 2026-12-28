@@ -94,7 +94,7 @@ export class Streets {
     const ends = new Uint16Array(raw, at, ns * 4); at += ns * 8;
     const lift = new Uint8Array(raw, at, nv); at += nv;
     const l0 = new Uint8Array(raw, at, ns), l1 = new Uint8Array(raw, at + ns, ns), type = new Uint8Array(raw, at + ns * 2, ns);
-    const pos: number[] = [], nor: number[] = [], part: number[] = [], out: number[] = [], solid: number[] = [], si: number[] = [];
+    const pos: number[] = [], nor: number[] = [], part: number[] = [], out: number[] = [], solid: number[] = [], si: number[] = [], ramp: number[] = [], ri: number[] = [];
     const h = (x: number, z: number) => this.heights.at(x, z) ?? 0;
     const graded = (x: number, z: number) => { const k = h(x, z); return grade(x, z, k) !== k || bare(x, z); };
     const skip = new Uint8Array(nv);
@@ -124,10 +124,11 @@ export class Streets {
       if (k) quad([[ax - nx * KERB, h(ax - nx * KERB, az - nz * KERB) + l0[i] / 1000 + 0.012, az - nz * KERB], [ax + nx * 0.01, ta + 0.012, az + nz * 0.01], [bx + nx * 0.01, tb + 0.012, bz + nz * 0.01], [bx - nx * KERB, h(bx - nx * KERB, bz - nz * KERB) + l1[i] / 1000 + 0.012, bz - nz * KERB]], [0, 1, 0], [[1, s], [1, s], [1, e], [1, e]]);
       quad([[ax + nx * 0.01, ta + 0.012, az + nz * 0.01], [ax + nx * 0.025, ya - 0.12, az + nz * 0.025], [bx + nx * 0.025, yb - 0.12, bz + nz * 0.025], [bx + nx * 0.01, tb + 0.012, bz + nz * 0.01]], [nx * 0.92, 0.39, nz * 0.92], [[1 + (k ^ 1), s], [1 + (k ^ 1), s], [1 + (k ^ 1), e], [1 + (k ^ 1), e]]);
       // per la fisica il bordo e' una rampa corta: le ruote salgono senza scatti
-      const o = solid.length / 3; solid.push(ax, ta, az, ax + nx * 0.22, ya - 0.01, az + nz * 0.22, bx + nx * 0.22, yb - 0.01, bz + nz * 0.22, bx, tb, bz); si.push(o, o + 1, o + 2, o, o + 2, o + 3);
+      const o = ramp.length / 3; ramp.push(ax, ta, az, ax + nx * 0.22, ya - 0.01, az + nz * 0.22, bx + nx * 0.22, yb - 0.01, bz + nz * 0.22, bx, tb, bz); ri.push(o, o + 1, o + 2, o, o + 2, o + 3);
     }
     if (!out.length) return null;
     this.ph.mesh({ positions: Float32Array.from(solid), indices: Uint32Array.from(si) });
+    if (ri.length) this.ph.mesh({ positions: Float32Array.from(ramp), indices: Uint32Array.from(ri) }, true);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 2)); g.setIndex(out);

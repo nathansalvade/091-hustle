@@ -12,6 +12,8 @@ export class Physics {
   /** Ostacoli che non fermano la sfera della telecamera: sottili (tronchi, pali) o invisibili (limite del lago). */
   private readonly thin = new Set<number>();
 
+  private readonly ramps = new Set<number>();
+
   static async create() { await RAPIER.init(); return new Physics(); }
 
   private constructor() {
@@ -28,7 +30,8 @@ export class Physics {
     this.add(RAPIER.ColliderDesc.heightfield(n, n, h, { x: n, y: 1, z: n }).setTranslation(t.x0 + n / 2, 0, t.z0 + n / 2));
   }
 
-  mesh(s: Solid) { this.add(RAPIER.ColliderDesc.trimesh(s.positions, s.indices)); }
+  /** `unseen`: rampa invisibile che addolcisce i cordoli. */
+  mesh(s: Solid, unseen = false) { const c = this.add(RAPIER.ColliderDesc.trimesh(s.positions, s.indices)); if (unseen) this.ramps.add(c.handle); }
 
   cylinder(x: number, y: number, z: number, r: number, h: number) {
     const c = this.add(RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z));
@@ -51,6 +54,12 @@ export class Physics {
   ray(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number, skip?: RAPIER.RigidBody): number | null {
     const hit = this.world.castRay(new RAPIER.Ray(o, d), max, true, undefined, undefined, undefined, skip);
     return hit ? hit.timeOfImpact : null;
+  }
+
+  /** Quota del suolo che si vede vicino al punto dato: senza le rampe invisibili dei cordoli, senza auto e pali. `y` se li' vicino non c'e'. */
+  surface(x: number, y: number, z: number): number {
+    const hit = this.world.castRay(new RAPIER.Ray({ x, y: y + 0.3, z }, { x: 0, y: -1, z: 0 }), 0.6, true, undefined, undefined, undefined, undefined, (c) => c.parent()?.handle === this.ground.handle && !this.ramps.has(c.handle) && !this.thin.has(c.handle));
+    return hit && hit.timeOfImpact > 0 ? y + 0.3 - hit.timeOfImpact : y;
   }
 
   /**

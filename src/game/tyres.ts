@@ -1,9 +1,15 @@
 import * as THREE from 'three';
+import { mix } from './shape';
 
 /** Contatto di una ruota con la strada, aggiornato dalla fisica a ogni passo. */
 export interface Trace { on: boolean; p: THREE.Vector3; n: THREE.Vector3; /** quanto striscia la gomma, da 0 a 1 */ skid: number; half: number }
 
 const MAX = 6000, STEP = 0.22, PUFFS = 220;
+/** Passi di fisica senza segno che non interrompono la traccia; lato minimo dei pezzi sui gradini e sporgenza dai bordi, in metri. */
+const BRIDGE = 12, CELL = 0.03, EDGE = 0.035;
+/** Angolo di un tratto: punto sul suolo e posizione lungo il tratto, da 0 a 1. */
+interface Corner { p: THREE.Vector3; v: number }
+interface Strip { p: THREE.Vector3; l: THREE.Vector3; r: THREE.Vector3; a: number; joined: boolean; idle: number; from: number; /** vertici dell'ultimo tratto */ tail: [number, number][] }
 
 /** Strisce nere lasciate dalle gomme che slittano. Le piu' vecchie cedono il posto alle nuove. */
 export class Skids {
@@ -13,10 +19,11 @@ export class Skids {
   private readonly pos = new THREE.BufferAttribute(new Float32Array(MAX * 12), 3);
   private readonly nor = new THREE.BufferAttribute(new Float32Array(MAX * 12), 3);
   private readonly col = new THREE.BufferAttribute(new Float32Array(MAX * 16), 4);
-  private readonly last = new WeakMap<Trace, { p: THREE.Vector3; l: THREE.Vector3; r: THREE.Vector3; a: number; joined: boolean }>();
+  private readonly last = new WeakMap<Trace, Strip>();
   private readonly dir = new THREE.Vector3(); private readonly side = new THREE.Vector3();
 
-  constructor() {
+  /** `ground`: quota del suolo visibile vicino a un punto; senza, il nastro resta piatto fra un contatto e l'altro. */
+  constructor(private readonly ground: (x: number, y: number, z: number) => number = (_x, y) => y) {
     const g = new THREE.BufferGeometry(), idx = new Uint32Array(MAX * 6);
     for (let i = 0; i < MAX; i++) idx.set([0, 1, 2, 1, 3, 2].map((k) => i * 4 + k), i * 6);
     g.setAttribute('position', this.pos); g.setAttribute('normal', this.nor); g.setAttribute('color', this.col); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.setDrawRange(0, 0);
@@ -28,21 +35,57 @@ export class Skids {
 
   track(t: Trace) {
     const o = this.last.get(t);
-    if (!t.on || t.skid < 0.06) { if (o) this.last.delete(t); return; }
-    const p = t.p.clone().addScaledVector(t.n, 0.018);
-    if (!o) { this.last.set(t, { p, l: p.clone(), r: p.clone(), a: 0, joined: false }); return; }
+    if (!t.on || t.skid < 0.06) {
+      // un sobbalzo su un cordolo non spezza la traccia; se la gomma smette davvero di strisciare, la fine sfuma
+      if (o && ++o.idle > BRIDGE) { this.fade(o); this.last.delete(t); }
+      return;
+    }
+    const p = t.p.clone();
+    if (!o) { this.last.set(t, { p, l: p.clone(), r: p.clone(), a: 0, joined: false, idle: 0, from: 0, tail: [] }); return; }
+    o.idle = 0;
     const d = this.dir.subVectors(p, o.p).length();
     if (d < STEP) return;
-    if (d > 3) { this.last.delete(t); return; } // auto rimessa in piedi altrove
+    if (d > 3) { this.fade(o); this.last.delete(t); return; } // auto rimessa in piedi altrove
     // il nastro e' largo quanto la gomma e perpendicolare al moto, non all'auto: di traverso la traccia si allarga
     this.side.crossVectors(this.dir.divideScalar(d), t.n).normalize().multiplyScalar(t.half);
-    const l = p.clone().sub(this.side), r = p.clone().add(this.side), a = Math.min(0.88, 0.25 + t.skid * 0.65);
-    if (!o.joined) { o.l.copy(o.p).sub(this.side); o.r.copy(o.p).add(this.side); }
-    const i = this.count++ % MAX, q = [o.l, o.r, l, r];
-    q.forEach((v, k) => { this.pos.setXYZ(i * 4 + k, v.x, v.y, v.z); this.nor.setXYZ(i * 4 + k, t.n.x, t.n.y, t.n.z); this.col.setXYZW(i * 4 + k, 1, 1, 1, k < 2 ? o.a : a); });
-    for (const b of [this.pos, this.nor, this.col]) { b.addUpdateRange(i * 4 * b.itemSize, 4 * b.itemSize); b.needsUpdate = true; }
+    const l = this.drop(p.clone().sub(this.side)), r = this.drop(p.clone().add(this.side)), a = Math.min(0.88, 0.25 + t.skid * 0.65);
+    if (!o.joined) { this.drop(o.l.copy(o.p).sub(this.side)); this.drop(o.r.copy(o.p).add(this.side)); }
+    o.tail = []; o.from = o.a;
+    const n = Math.ceil(d / 0.5); let p0: Corner = { p: o.l, v: 0 }, q0: Corner = { p: o.r, v: 0 };
+    for (let i = 1; i <= n; i++) {
+      const v = i / n, p1 = i === n ? { p: l, v } : this.between({ p: o.l, v: 0 }, { p: l, v: 1 }, v), q1 = i === n ? { p: r, v } : this.between({ p: o.r, v: 0 }, { p: r, v: 1 }, v);
+      this.lay([p0, q0, p1, q1], t.n, o, a); p0 = p1; q0 = q1;
+    }
     this.mesh.geometry.setDrawRange(0, Math.min(this.count, MAX) * 6);
     o.p = p; o.l = l; o.r = r; o.a = a; o.joined = true;
+  }
+
+  /** Posa un punto sul suolo. Conta il piu' alto fra i vicini: sui gradini il segno scende davanti al bordo di pietra, non dentro. */
+  private drop(p: THREE.Vector3) {
+    const y = p.y; p.y = this.ground(p.x, y, p.z);
+    for (const [x, z] of [[-EDGE, 0], [EDGE, 0], [0, -EDGE], [0, EDGE]]) p.y = Math.max(p.y, this.ground(p.x + x, y, p.z + z));
+    return p;
+  }
+  private between(a: Corner, b: Corner, k = 0.5): Corner { return { p: this.drop(a.p.clone().lerp(b.p, k)), v: a.v + (b.v - a.v) * k }; }
+
+  /** Stende un tratto sul suolo: dove il suolo fa un gradino lo divide, finche' ogni pezzo aderisce. */
+  private lay(q: [Corner, Corner, Corner, Corner], n: THREE.Vector3, o: Strip, a: number) {
+    const [l0, r0, l1, r1] = q, off = (m: Corner, x: Corner, y: Corner) => Math.abs(m.p.y - (x.p.y + y.p.y) / 2), size = (x: Corner, y: Corner) => Math.hypot(x.p.x - y.p.x, x.p.z - y.p.z);
+    const l = this.between(l0, l1), r = this.between(r0, r1), s = this.between(l0, r0), e = this.between(l1, r1);
+    const along = size(l0, l1) > CELL ? Math.max(off(l, l0, l1), off(r, r0, r1)) : 0, across = size(l0, r0) > CELL ? Math.max(off(s, l0, r0), off(e, l1, r1)) : 0;
+    if (Math.max(along, across) > 0.01) {
+      if (along >= across) { this.lay([l0, r0, l, r], n, o, a); this.lay([l, r, l1, r1], n, o, a); } else { this.lay([l0, s, l1, e], n, o, a); this.lay([s, r0, e, r1], n, o, a); }
+      return;
+    }
+    const i = this.count++ % MAX;
+    q.forEach(({ p, v }, k) => { this.pos.setXYZ(i * 4 + k, p.x, p.y + 0.018, p.z); this.nor.setXYZ(i * 4 + k, n.x, n.y, n.z); this.col.setXYZW(i * 4 + k, 1, 1, 1, mix(o.from, a, v)); o.tail.push([i * 4 + k, v]); });
+    for (const b of [this.pos, this.nor, this.col]) { b.addUpdateRange(i * 4 * b.itemSize, 4 * b.itemSize); b.needsUpdate = true; }
+  }
+
+  /** L'ultimo tratto svanisce, invece di finire con un taglio netto. */
+  private fade(o: Strip) {
+    for (const [i, v] of o.tail) { this.col.setW(i, o.from * (1 - v)); this.col.addUpdateRange(i * 4, 4); }
+    if (o.tail.length) this.col.needsUpdate = true;
   }
 }
 

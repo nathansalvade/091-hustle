@@ -108,7 +108,7 @@ async function main() {
   const lots = propsData.cars.filter(([x, , z]) => !taken(x, z) && propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
   const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
   parked.group.name = 'sosta'; scene.add(parked.group);
-  const dials = new Dials(), driver = new Figure(), skids = new Skids(), smoke = new Smoke();
+  const dials = new Dials(), driver = new Figure(), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
   const headlight = new THREE.SpotLight(0xfff0d0, 0, 70, 0.52, 0.55, 1.3);
