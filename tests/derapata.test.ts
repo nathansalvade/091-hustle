@@ -54,9 +54,9 @@ describe.each(TYPES.map((t) => [t] as const))('%s', (type) => {
   });
 
   it('dall’abitacolo il volante sta nell’inquadratura, sotto la linea della strada', () => {
-    const { car } = scene(type), hub = (car.model as unknown as { wheel: THREE.Mesh }).wheel.position, [, y, z] = car.spec.eye, below = (h: number) => Math.atan2(y - h, z - hub.z) - car.spec.gaze;
+    const { car } = scene(type), hub = (car.model as unknown as { wheel: THREE.Mesh }).wheel.position, [, y, z] = car.spec.eye, below = (h: number) => Math.atan2(y - h, z - hub.z); // angolo sotto l'orizzonte
     expect(z - hub.z).toBeGreaterThan(0.4); // braccia quasi distese, non il viso sul volante
-    expect(below(hub.y)).toBeLessThan(THREE.MathUtils.degToRad(31)); // meta' del campo visivo verticale
+    expect(below(hub.y) - car.spec.gaze).toBeLessThan(THREE.MathUtils.degToRad(31)); // meta' del campo visivo verticale
     expect(below(hub.y + 0.175)).toBeGreaterThan(THREE.MathUtils.degToRad(8));
   });
 
