@@ -7,7 +7,7 @@ Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera)
 
 ## Installare
 
-Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/locarno/releases). Dopo l'installazione il gioco non usa internet.
+Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/091-hustle/releases). Dopo l'installazione il gioco usa internet solo quando premi **Aggiorna**.
 
 | Computer | File |
 |---|---|
@@ -25,6 +25,15 @@ Le applicazioni non sono firmate con un certificato a pagamento, quindi il siste
 xattr -dr com.apple.quarantine "/Applications/Locarno 3D.app"
 ```
 
+## Aggiornare
+
+Nel menu, in basso a destra, **Aggiorna** controlla se su GitHub c'è una versione più recente.
+
+- **Windows:** il gioco scarica l'aggiornamento, si chiude, si aggiorna e si riapre. Scarica solo le parti cambiate; se non è possibile, scarica il pacchetto intero.
+- **macOS:** si apre la pagina della release, da cui scaricare il nuovo `.dmg`. L'installazione automatica richiederebbe un certificato Apple a pagamento.
+
+La versione 0.1.0 non ha questo tasto: la 0.1.1 va scaricata a mano una volta.
+
 Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256SUMS.txt` nella release.
 
 ## Comandi
@@ -34,7 +43,7 @@ Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256S
 | Muoversi, guidare | W A S D o frecce | Levetta sinistra, RT e LT |
 | Guardarsi intorno | Mouse | Levetta destra |
 | Correre | Maiusc | B |
-| Saltare, freno a mano | Spazio | A |
+| Saltare, freno a mano e derapata | Spazio | A |
 | Salire e scendere dall'auto | E | Y |
 | Prima o terza persona | V | RB |
 | Mappa grande | M | Select |
@@ -44,22 +53,32 @@ Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256S
 | Pausa | Esc o P | Start |
 | Schermo intero | F11 | – |
 
-Se il gioco va a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
+In auto, dall'esterno, la visuale cambia direzione solo con il mouse o la levetta destra: non segue le curve e non torna da sola dietro l'auto. Dall'abitacolo invece gira con l'auto e il mouse sposta lo sguardo.
+
+Vicino alla partenza aspettano una berlina, una supercar e un SUV; le altre auto sono in sosta negli stalli: si può salire su tutte. Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo, poi rilascialo e resta sul gas. L'auto controsterza un po' da sola; lasciando il gas si raddrizza. Le gomme che strisciano lasciano le tracce nere sull'asfalto.
+
+Nel menu si usano mouse, frecce e Invio, oppure levetta sinistra e A; Esc o B tornano indietro.
+
+Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va ancora a scatti, scegli **Impostazioni → Qualità grafica → Bassa**.
 
 ## Che cosa è fedele e che cosa è approssimato
 
 | Elemento | Fedele ai dati | Approssimato |
 |---|---|---|
-| Terreno e rive | Quote swissALTI3D (0,5 m, nel gioco a 1 m), riva del lago | Fondale; sotto i ponti c'è un terrapieno |
-| Edifici | Pianta, altezza, forma e colore dei tetti | Colore dei muri, finestre, persiane, balconi, porte, vetrine |
+| Terreno e rive | Quote swissALTI3D (0,5 m, nel gioco a 1 m), riva del lago | Fondale; sotto i ponti c'è un terrapieno, salvo il cavalcavia sui binari |
+| Edifici | Pianta, altezza, forma e colore dei tetti | Colore dei muri, finestre, persiane, balconi, porte, cornici, comignoli. Le vetrine stanno dove OSM indica un negozio; nomi e insegne sono inventati |
 | Portici di Piazza Grande | Facciate su cui si trovano | Forma e passo degli archi, profondità (3,5 m) |
 | Torre civica e castello | Volume e altezza | Pietra, orologio, cella campanaria, feritoie: da foto libere |
-| Strade | Tracciati, nomi, sensi unici, larghezza per classe | Segnaletica orizzontale, larghezza dei marciapiedi |
+| Stazione | Posizione e ingombri da ortofoto, rilievo e OSM; torri, arcate, tetti, pensiline, tracciato dei binari, passerella coperta, deposito bici | Interno dell'atrio, arredi, treni, orari; sottopassi chiusi. I marchi sono inventati |
+| Palacinema | Pianta, altezze, prospetti sud ed est, sopraelevazione dorata, piazza rossa e giardino, da prospetti pubblicati, foto e ortofoto | Lati nord e ovest, arredi, interni; il carattere dell'insegna è volutamente diverso |
+| Rotonda di Piazza Castello e sottopasso | Anello di 28 bastioni, quote, pianta della sala, pilastri, lucernari e resti del porto, dalle tavole del Comune | Piante dei gradoni, luci, tavole illustrate; quattro passaggi pedonali sono chiusi in fondo |
+| Centro professionale tecnico | Pianta, altezze e fronte d'ingresso, da swissBUILDINGS3D, foto e ortofoto | Altri lati, palestra, atrio dietro le porte (si vede, non ci si entra) |
+| Strade | Tracciati, nomi, sensi unici, larghezza per classe | Segnaletica orizzontale, cordoli, larghezza dei marciapiedi, parte dei segnali e degli stalli; aspetto delle targhe delle vie |
 | Suolo | Ortofoto a 10 cm | Auto e ombre rimosse dalle strade, trama dei materiali |
-| Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica; gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |
+| Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica (altrove è scelta fra quelle tipiche del Lago Maggiore in base a forma e posizione); gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |
 | Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
 | Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
-| Auto | – | Modelli generici; una per parcheggio OSM, più una alla stazione |
+| Auto | – | Tre modelli inventati (berlina, supercar, SUV), targhe di fantasia; quali stalli sono occupati |
 
 La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
 
@@ -71,7 +90,7 @@ Servono [Node.js 22](https://nodejs.org) e [Git LFS](https://git-lfs.com).
 git lfs install
 ```
 ```bash
-git clone https://github.com/nathansalvade/locarno.git && cd locarno
+git clone https://github.com/nathansalvade/091-hustle.git && cd 091-hustle
 ```
 ```bash
 npm ci
@@ -86,12 +105,17 @@ npm run dev
 | `npm run desktop` | Gioco in Electron |
 | `npm run lint`, `npm run typecheck`, `npm test` | Controlli della CI |
 | `npm run dist` | Pacchetti per il sistema in uso, in `release/` |
-| `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto (serve Playwright) |
+| `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto, e attraversa la stazione, il sottopasso della rotonda e gli altri luoghi modellati (serve Playwright) |
 | `node tools/shots.mjs shots` | Screenshot di controllo (serve Playwright) |
+| `node tools/cabin.mjs shots` | Screenshot dall'abitacolo e da fuori, su Via Luini, Viale Balli e Via Stazione (serve Playwright) |
+| `node tools/fisica.mjs` | Misura contatto delle ruote, assetto, frenata, cordoli e stabilità della telecamera (serve Playwright) |
+| `node tools/memoria.mjs` | Cerca perdite di memoria fra partite, giri e auto in sosta (serve Playwright) |
+| `node tools/perf.mjs media` | Chiamate di disegno, triangoli e peso di ogni parte della scena (serve Playwright) |
+| `node tools/garage.mjs shots` | Screenshot di auto, personaggio e derapata (serve Playwright) |
 
 ### Rigenerare i dati
 
-I dati convertiti (circa 50 MB) sono in `public/data`, in Git LFS. Per ricrearli servono Python 3.12 o successivo e circa 5 GB liberi: lo script scarica circa 4 GB da swisstopo e OpenStreetMap.
+I dati convertiti (circa 58 MB) sono in `public/data`, in Git LFS. Per ricrearli servono Python 3.12 o successivo e circa 5 GB liberi: lo script scarica circa 4 GB da swisstopo e OpenStreetMap.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate && pip install -r tools/pipeline/requirements.txt
@@ -108,12 +132,15 @@ In `tools/pipeline/config.json` allarga `area` (a multipli di 250 m), aggiungi i
 
 ### Rami e rilasci
 
-`main` è stabile, `develop` raccoglie il lavoro, ogni modifica passa da un ramo `feature/…` o `fix/…` e da una pull request. Per un rilascio: ramo `release/x.y.z` (Actions costruisce e collauda i pacchetti), merge in `main`, poi tag `vx.y.z` oppure **Actions → Release → Run workflow** su `main` (Actions ricostruisce, collauda e pubblica), merge in `develop`.
+`main` è stabile, `develop` raccoglie il lavoro, ogni modifica passa da un ramo `feature/…` o `fix/…` e da una pull request. Per un rilascio: ramo `release/x.y.z` (Actions costruisce e collauda i pacchetti), merge in `main`, merge in `develop`. Quando in `main` arriva una versione di `package.json` non ancora uscita, con le sue note in `docs/note/vx.y.z.md`, Actions costruisce, collauda e pubblica da solo; se un collaudo fallisce non esce nulla. Restano validi il tag `vx.y.z` e **Actions → Release → Run workflow**.
+
+Con Claude Code basta scrivere **«Pubblica la versione»** (con il numero, se serve): prepara numero e note, esegue i controlli, apre e unisce la pull request e verifica la release. La procedura è in [.claude/skills/pubblica/SKILL.md](.claude/skills/pubblica/SKILL.md).
 
 ## Dati e licenze
 
 - © swisstopo: swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D ([condizioni](https://www.swisstopo.admin.ch/it/condizioni-generali-dutilizzo-ogd))
 - © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`) restano sotto ODbL.
-- Three.js (MIT), Rapier (Apache 2.0), Electron (MIT)
+- Three.js (MIT), Rapier (Apache 2.0), Electron ed electron-updater (MIT)
+- Caratteri del menu: Bodoni Moda e Jost, SIL Open Font License 1.1 (testi in `public/licenze`)
 
 Le foto di Wikimedia Commons sono servite solo come riferimento visivo e non sono incluse.

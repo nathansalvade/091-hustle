@@ -10,7 +10,8 @@ from scipy.spatial import cKDTree
 import osm
 from common import AREA, CACHE, OE, OH, ON, OUT, Grid, game_ground
 
-BROAD, CONIFER, CYPRESS, PALM, SHRUB = range(5)
+BROAD, CONIFER, CYPRESS, PALM, SHRUB, PLANE, EVERGREEN, BLOOM = range(8)
+EVER = ("Magnolia", "Cinnamomum", "Quercus ilex", "Laurus", "Olea", "Camellia", "Ilex", "Ligustrum")
 
 
 def main():
@@ -73,8 +74,28 @@ def main():
         elif t.get("leaf_type") == "broadleaved":
             kind[i] = BROAD
     rad = np.where(np.isfinite(rad), rad, h * 0.3)
-    lo = np.array([0.24, 0.17, 0.11, 0.2, 0.35])[kind]
+    # Dove la specie non e' nota se ne sceglie una plausibile per il Lago Maggiore: palme e sempreverdi vicino all'acqua,
+    # platani per le grandi chiome lungo le strade, cespugli fioriti nei giardini. Il sorteggio dipende dalla posizione.
+    named = near < 4
+    dice = np.modf(np.abs(np.sin(pts[:, 0] * 12.9898 + pts[:, 1] * 78.233) * 43758.5453))[0]
+    cell = lambda a: a[np.clip(((AREA["nMax"] - pts[:, 1]) * 4).astype(int), 0, a.shape[0] - 1), np.clip(((pts[:, 0] - AREA["eMin"]) * 4).astype(int), 0, a.shape[1] - 1)]
+    shore, street = cell(ndi.distance_transform_edt(~s["lake"]) / 4), cell(ndi.distance_transform_edt(~s["carriage"]) / 4)
+    free = (kind == BROAD) & ~named
+    slim = free & (h > 3.6) & (h < 9.5) & (rad < 2.6) & alone
+    kind[slim & (dice < np.where(shore < 170, 0.42, 0.07))] = PALM
+    kind[(kind == BROAD) & (h > 8.5) & (rad > 2.6) & (street < 9) & (dice < 0.6)] = PLANE
+    kind[(kind == BROAD) & ~named & (dice > np.where(shore < 260, 0.70, 0.84))] = EVERGREEN
+    kind[(kind == SHRUB) & (dice < 0.22)] = BLOOM
+    for i in np.flatnonzero(named):
+        t = ot[which[i]][1]
+        name = " ".join(t.get(k, "") for k in ("genus", "species", "taxon"))
+        if "Platanus" in name:
+            kind[i] = PLANE
+        elif any(e in name for e in EVER):
+            kind[i] = EVERGREEN
+    lo = np.array([0.24, 0.17, 0.11, 0.2, 0.35, 0.26, 0.24, 0.35])[kind]
     rad = np.clip(np.minimum(rad, np.maximum(nn * 0.95, 1.0)), h * lo, h * 0.55)
+    rad = np.where(kind == PALM, np.clip(rad, 1.3, 2.0), rad)
     # il tronco non puo' stare in una casa, in strada o nel lago: si sposta al suolo libero piu' vicino
     bad = ndi.binary_dilation(foot, iterations=3) | s["carriage"] | s["lake"] | s["rail"]
     dist, ix = ndi.distance_transform_edt(bad, return_indices=True)

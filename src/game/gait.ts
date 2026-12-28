@@ -1,0 +1,66 @@
+import { cycle, mix, smooth, type Key } from './shape';
+import { lerpAngle, type Figure } from './figure';
+
+const deg = Math.PI / 180, wave = (k: Key[]) => { const f = cycle(k); return (p: number) => f(p) * deg; };
+/** Angoli delle articolazioni durante un ciclo (0 = il tallone tocca terra), dagli andamenti tipici dell'analisi del passo. */
+const WALK = {
+  hip: wave([[0, 29], [0.1, 25], [0.2, 16], [0.3, 6], [0.4, -4], [0.5, -11], [0.6, -4], [0.7, 14], [0.8, 27], [0.9, 32]]),
+  knee: wave([[0, 5], [0.07, 14], [0.14, 18], [0.24, 13], [0.38, 6], [0.5, 12], [0.6, 36], [0.7, 60], [0.77, 58], [0.88, 24], [0.95, 5]]),
+  ankle: wave([[0, 1], [0.07, -7], [0.16, 0], [0.3, 6], [0.44, 11], [0.54, 0], [0.62, -18], [0.72, -6], [0.85, 2]]),
+};
+const RUN = {
+  hip: wave([[0, 38], [0.1, 32], [0.2, 16], [0.3, -4], [0.38, -14], [0.46, -8], [0.57, 14], [0.68, 40], [0.8, 58], [0.9, 50]]),
+  knee: wave([[0, 20], [0.08, 38], [0.16, 42], [0.27, 28], [0.36, 18], [0.45, 42], [0.56, 88], [0.66, 106], [0.76, 92], [0.88, 44], [0.95, 20]]),
+  ankle: wave([[0, 4], [0.09, 18], [0.18, 24], [0.29, 4], [0.38, -24], [0.48, -20], [0.62, -4], [0.8, 4]]),
+};
+/** Metri percorsi in un ciclo di due passi: cresce con la velocita', cosi' i piedi non pattinano. */
+export const stride = (v: number) => 0.85 + 0.41 * v;
+
+export interface Motion { phase: number; speed: number; facing: number; /** quanto curva, rad/s */ turn: number; /** 0 a terra, 1 in aria */ air: number; vy: number; /** molleggio dell'atterraggio */ land: number; time: number }
+
+export function pose(f: Figure, m: Motion) {
+  const b = f.bones, run = smooth(3, 5.4, m.speed), go = smooth(0.05, 1.3, m.speed), rest = 1 - go, amp = go * mix(mix(0.72, 1, smooth(0.8, 2.2, m.speed)), 1, run), p = m.phase, w = Math.PI * 2;
+  const blend = (k: 'hip' | 'knee' | 'ankle', c: number) => mix(WALK[k](c), RUN[k](c), run) * amp;
+  f.reset(); f.g.rotation.set(0, m.facing, 0);
+  const breath = Math.sin(m.time * 1.7), sway = Math.sin(m.time * 0.55) * rest, lean = mix(0.035, 0.17, run) * go, bank = Math.max(-0.16, Math.min(0.16, m.turn * m.speed * 0.012));
+  // bacino: ruota e si inclina a ogni passo; busto e spalle compensano
+  b.hips.rotation.set(-lean * 0.55, Math.sin(p * w + 0.9) * mix(0.09, 0.13, run) * go, Math.cos(p * w - 0.5) * 0.055 * go + bank);
+  b.hips.position.x += Math.cos(p * w - 0.9) * -0.022 * go * (1 - run * 0.6) + sway * 0.022;
+  b.spine.rotation.set(-lean * 0.35, -b.hips.rotation.y * 0.8, -b.hips.rotation.z * 0.75 + bank * 0.3);
+  b.chest.rotation.set(-lean * 0.3 + breath * 0.008 * rest - 0.012, -b.hips.rotation.y * mix(1.0, 1.35, run), -b.hips.rotation.z * 0.2);
+  b.neck.rotation.set(lean * 0.5, b.hips.rotation.y * 0.5, 0);
+  const look = rest * smooth(0.55, 0.9, Math.sin(m.time * 0.31)) * Math.sin(m.time * 0.62) * 0.55;
+  b.head.rotation.set(lean * 0.55 + sway * 0.02, b.hips.rotation.y * 0.45 + look, -bank * 0.6);
+  for (const s of [0, 1] as const) {
+    const k = s ? 1 : -1, c = p + s * 0.5, thigh = b[`thigh${s}`], shin = b[`shin${s}`], foot = b[`foot${s}`], arm = b[`arm${s}`], fore = b[`fore${s}`], hand = b[`hand${s}`];
+    const hip = blend('hip', c), knee = blend('knee', c) + rest * 0.045;
+    thigh.rotation.set(hip + rest * 0.02 - b.hips.rotation.x * 0.9, -k * 0.09 * rest, -b.hips.rotation.z + k * (0.035 * rest - 0.02 * go) - sway * 0.025); shin.rotation.set(-knee, 0, 0);
+    foot.rotation.set(blend('ankle', c) + rest * 0.025 + lean * 0.1, -k * mix(0.06, 0.16, rest), 0);
+    // braccia opposte alle gambe, gomiti piegati in corsa; le mani restano morbide
+    const swing = -Math.cos((c - 0.02) * w), fwd = swing * mix(0.36, 0.72, run) * go;
+    arm.rotation.set(fwd + mix(0.02, -0.08, run) + lean * 0.4, 0, k * (0.075 + breath * 0.006 * rest + run * 0.07) - b.chest.rotation.z * 0.5); if (run) arm.rotation.y = k * -0.12 * run;
+    fore.rotation.set(mix(0.2 + Math.max(0, swing) * 0.32 * go, 1.45 + swing * 0.25, run), k * 0.1 + k * run * 0.35, 0); hand.rotation.set(0.08 + swing * 0.08 * go, 0, k * -0.04);
+  }
+  // salto: ginocchia raccolte in salita, gambe che cercano il suolo in discesa
+  if (m.air > 0) {
+    const a = m.air, up = smooth(-3, 3, m.vy), to = (n: 'thigh0' | 'thigh1' | 'shin0' | 'shin1' | 'foot0' | 'foot1' | 'arm0' | 'arm1' | 'fore0' | 'fore1', x: number, z = 0) => { const r = b[n].rotation; r.x = lerpAngle(r.x, x, a); r.z = lerpAngle(r.z, z, a); };
+    to('thigh0', mix(0.42, 0.95, up)); to('shin0', -mix(0.45, 1.25, up)); to('foot0', mix(0.05, -0.35, up)); to('thigh1', mix(0.12, -0.12, up)); to('shin1', -mix(0.3, 0.75, up)); to('foot1', mix(-0.1, -0.5, up));
+    to('arm0', mix(0.25, 0.75, up), -0.45); to('arm1', mix(0.1, -0.35, up), 0.5); to('fore0', 0.8); to('fore1', 0.7);
+  }
+  // atterraggio: le gambe si piegano e assorbono
+  if (m.land > 0) { const l = m.land; for (const s of [0, 1] as const) { b[`thigh${s}`].rotation.x += l * 0.6; b[`shin${s}`].rotation.x -= l * 1.05; b[`foot${s}`].rotation.x += l * 0.45; b[`arm${s}`].rotation.z += (s ? 1 : -1) * l * 0.25; } b.spine.rotation.x -= l * 0.22; }
+  // il piede d'appoggio sta a terra; in corsa c'e' un breve volo fra un appoggio e l'altro
+  const half = (p * 2) % 1, fly = run * Math.max(0, Math.sin(((half - 0.72) / 0.28) * Math.PI)) * +(half > 0.72) * 0.05;
+  b.hips.position.y -= f.lowest() * (1 - m.air); b.hips.position.y += fly - 0.004 + m.air * 0.02;
+}
+
+/** Al volante: bacino sul sedile, mani sulla corona. */
+export function sit(f: Figure, steer: number, low: number) {
+  const b = f.bones; f.reset(); f.g.rotation.set(0, 0, 0); b.hips.position.set(0, 0.12, 0.13);
+  b.hips.rotation.x = 0.3 + low * 0.12; b.spine.rotation.x = -0.06; b.chest.rotation.x = -0.05; b.neck.rotation.x = -0.1; b.head.rotation.x = -0.09 - low * 0.12; b.head.rotation.y = steer * 0.5;
+  for (const s of [0, 1] as const) {
+    const k = s ? 1 : -1;
+    b[`thigh${s}`].rotation.set(1.2 + low * 0.1, k * -0.12, k * 0.08); b[`shin${s}`].rotation.x = -1.02 + low * 0.45; b[`foot${s}`].rotation.x = 0.1;
+    b[`arm${s}`].rotation.set(0.62 + k * steer * 0.35, 0, k * 0.12); b[`fore${s}`].rotation.set(0.62 - k * steer * 0.25, k * 0.25, 0); b[`hand${s}`].rotation.set(0.1, 0, 0);
+  }
+}

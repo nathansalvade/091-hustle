@@ -1,4 +1,5 @@
-// Collaudo del percorso: un bot va dalla stazione a Piazza Grande e al castello, a piedi e in auto.
+// Collaudo del percorso: un bot va dalla stazione a Piazza Grande e al castello, a piedi e in auto;
+// un altro attraversa la stazione: gradinata, atrio, marciapiedi 1 e 2/3, cavalcavia; un altro i luoghi modellati a mano.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { preview } from 'vite';
@@ -11,6 +12,7 @@ mkdirSync('shots', { recursive: true });
 
 async function run(mode) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
+  page.setDefaultTimeout(120000); // tre pagine insieme senza scheda grafica: il primo fotogramma puo' tardare
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(url);
@@ -46,6 +48,7 @@ async function run(mode) {
     const targets = mode === 'auto' ? [['Piazza Grande', -125, -18], ['Castello', -300, 215]] : [['Piazza Grande', -190, -25], ['Castello', -345, 95]];
     const log = [], trace = [];
     if (mode === 'auto') { const c = g.cars[0].position; g.player.place(c.x + 1.9, g.height(c.x + 1.9, c.z) + 0.05, c.z); g.advance(0.3); g.input.hold('KeyE', true); g.advance(0.02); g.input.hold('KeyE', false); if (!g.car) return { ok: false, log: ['non sale in auto'] }; }
+    const gaze = () => { g.draw(); return g.camera.getWorldDirection(new g.THREE.Vector3()); }, gaze0 = gaze();
     const pos = () => (g.car ? g.car.position : g.player.pos);
     for (const [name, x, z] of targets) {
       const flood = (n0) => { const r = new Set(), st = [n0]; while (st.length) { const n = st.pop(); if (r.has(n)) continue; r.add(n); n.e.forEach(([m]) => st.push(m)); } return r; };
@@ -77,6 +80,7 @@ async function run(mode) {
       const d = Math.hypot(w.at(-1)[0] - pos().x, w.at(-1)[1] - pos().z), under = g.height(pos().x, pos().z) - pos().y;
       log.push(`${name}: distanza finale ${d.toFixed(1)} m in ${t.toFixed(0)} s, blocchi ${stucks}, vmax ${(vmax * 3.6).toFixed(0)} km/h, via «${g.street}», scarto dal suolo ${under.toFixed(2)}`);
       if (d > 8) return { ok: false, log, trace };
+      if (mode === 'auto') { const a = gaze().angleTo(gaze0); log.push(`visuale ruotata di ${a.toFixed(4)} rad senza mouse`); if (a > 0.001) return { ok: false, log }; }
       if (mode === 'auto') { press('Space', true); g.advance(1.5); press('Space', false); }
     }
     if (mode === 'auto') { g.input.hold('KeyE', true); g.advance(0.02); g.input.hold('KeyE', false); log.push(g.car ? 'NON scende dall’auto' : 'sceso dall’auto'); if (g.car) return { ok: false, log }; }
@@ -88,7 +92,93 @@ async function run(mode) {
   console.log(`== ${mode}`, res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'), res.ok ? '' : JSON.stringify(res.trace?.slice(-8)));
   return res.ok && !errors.length;
 }
-const ok = await Promise.all(['piedi', 'auto'].map(run));
+
+async function station() {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 700 } }), errors = [];
+  page.setDefaultTimeout(120000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
+  await page.click('#play');
+  const res = await page.evaluate(() => {
+    const g = window.__gioco, p = g.player, log = []; g.input.lock = () => {};
+    const go = (name, pts, y) => {
+      for (const [x, z] of pts) {
+        let t = 0;
+        while (Math.hypot(x - p.pos.x, z - p.pos.z) > 0.4 && t < 40) { p.yaw = Math.atan2(-(x - p.pos.x), -(z - p.pos.z)); g.input.hold('KeyW', true); g.advance(0.05); t += 0.05; }
+        if (t >= 40) { log.push(`${name}: bloccato a ${p.pos.x.toFixed(1)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(1)} verso ${x},${z}`); return false; }
+      }
+      g.input.hold('KeyW', false); g.advance(0.3);
+      const ok = Math.abs(p.pos.y - y) < 0.15; log.push(`${name}: quota ${p.pos.y.toFixed(2)} (attesa ${y}) ${ok ? 'ok' : 'ERRATA'}`); return ok;
+    };
+    const ok = [
+      go('atrio', [[235.9, -325], [235.75, -329.5], [236.1, -337]], 12.07),
+      go('marciapiede 1', [[236.42, -344.5], [236.5, -348.5]], 12.07),
+      go('marciapiede 2/3', [[215, -350.2], [204.5, -350], [204.5, -361], [212, -360.2], [243, -359.2], [300, -356.2]], 12.15),
+    ];
+    p.place(540.5, 18.2, -322, 0); g.advance(0.5); ok.push(go('cavalcavia', [[539.5, -327], [540.5, -340]], 17.8));
+    // la partenza da dentro l'atrio fino alla piazza
+    p.place(236.1, 12.2, -337, 0); g.advance(0.3); ok.push(go('uscita', [[235.75, -329.5], [235.9, -322]], g.height(235.9, -322)));
+    return { ok: ok.every(Boolean), log };
+  });
+  await page.close();
+  console.log('== stazione', res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'));
+  return res.ok && !errors.length;
+}
+/** Luoghi della 0.2.1: sottopasso a piedi e in auto fino alla rotonda, scala di Via Luini, passerella del Centro professionale, piazza del Palacinema. */
+async function places() {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 700 } }), errors = [];
+  page.setDefaultTimeout(120000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
+  await page.click('#play');
+  const res = await page.evaluate(async () => {
+    const g = window.__gioco, p = g.player, log = []; g.input.lock = () => {};
+    const hold = (k, on) => g.input.hold(k, on), tap = (k) => { hold(k, true); g.advance(0.05); hold(k, false); g.advance(0.1); };
+    const check = (name, y, want) => { const ok = Math.abs(y - want) < 0.2; log.push(`${name}: quota ${y.toFixed(2)} (attesa ${want}) ${ok ? 'ok' : 'ERRATA'}`); return ok; };
+    const walk = (name, [first, ...pts], y, y0) => {
+      p.place(first[0], y0, first[1], 0); g.advance(0.4);
+      for (const [x, z] of pts) {
+        let t = 0;
+        while (Math.hypot(x - p.pos.x, z - p.pos.z) > 0.4 && t < 40) { p.yaw = Math.atan2(-(x - p.pos.x), -(z - p.pos.z)); hold('KeyW', true); g.advance(0.05); t += 0.05; }
+        hold('KeyW', false);
+        if (t >= 40) { log.push(`${name}: bloccato a ${p.pos.x.toFixed(1)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(1)} verso ${x},${z}`); return false; }
+      }
+      g.advance(0.3); return check(name, p.pos.y, y);
+    };
+    const under = [[-323, 183], [-325.5, 190.5], [-324.8, 196], [-328.5, 203], [-330.2, 209], [-332.8, 215], [-335.6, 222.5], [-338.6, 229.3], [-338, 238], [-345, 248]];
+    const ok = [
+      walk('sottopasso a piedi', under, 3.65, 4.6),
+      walk('scala di Via Luini', [[-309.5, 183], [-311.8, 184.9], [-319.1, 187.2], [-319.8, 190.2]], g.height(-319.8, 190.2), 5.2),
+      walk('ingresso del Centro professionale', [[-528, 425], [-525.1, 432.5], [-521.6, 441.6]], 7.56, 8.4),
+      walk('piazza del Palacinema', [[-297, 160], [-289, 150], [-283.6, 146.4]], g.height(-283.6, 146.4) + 0.03, 6),
+    ];
+    // la stessa strada in auto, con un rimetti-in-strada a meta' sala: l'auto deve restare sotto la soletta
+    const c = g.cars[0], [a, b] = under; c.start(); c.upright(a[0], g.height(...a), a[1], Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))); g.advance(0.5);
+    p.place(c.position.x - 1.9, c.position.y + 0.3, c.position.z, 0); g.advance(0.3); tap('KeyE');
+    if (!g.car) return { ok: false, log: [...log, 'non sale in auto'] };
+    let t = 0;
+    for (const [i, [x, z]] of under.entries()) {
+      while (i && Math.hypot(x - g.car.position.x, z - g.car.position.z) > 2.2 && t < 60) {
+        const q = g.car.position; let e = Math.atan2(-(x - q.x), -(z - q.z)) - g.car.yaw; e = Math.atan2(Math.sin(e), Math.cos(e));
+        hold('KeyA', e > 0.05); hold('KeyD', e < -0.05); hold('KeyW', g.car.speed < 3); hold('KeyS', g.car.speed > 4); g.advance(0.05); t += 0.05;
+      }
+      if (i === 5) { ['KeyA', 'KeyD', 'KeyW', 'KeyS'].forEach((k) => hold(k, false)); const y = g.car.position.y; tap('KeyR'); g.advance(1); ok.push(check('auto rimessa in strada nel sottopasso', g.car.position.y, +y.toFixed(2))); }
+    }
+    ['KeyA', 'KeyD', 'KeyW', 'KeyS'].forEach((k) => hold(k, false));
+    log.push(`sottopasso in auto: ${t.toFixed(0)} s, a ${g.car.position.x.toFixed(1)},${g.car.position.y.toFixed(2)},${g.car.position.z.toFixed(1)}`); ok.push(t < 60 && g.car.position.y < 5);
+    g.advance(0.2); g.draw(); while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60)); g.draw();
+    return { ok: ok.every(Boolean), log };
+  });
+  await page.waitForTimeout(1200); // finisce la dissolvenza del menu
+  await page.screenshot({ path: 'shots/bot-luoghi.png' });
+  await page.close();
+  console.log('== luoghi', res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'));
+  return res.ok && !errors.length;
+}
+const only = process.argv.slice(2), modes = only.length ? only : ['piedi', 'auto', 'stazione', 'luoghi'];
+const ok = await Promise.all(modes.map((m) => (m === 'stazione' ? station() : m === 'luoghi' ? places() : run(m))));
 await browser.close();
 await server.close();
 process.exit(ok.every(Boolean) ? 0 : 1);

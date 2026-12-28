@@ -1,3 +1,4 @@
+import { mapLabel } from '../world/names';
 import type { MapData, PropsData, Road, WorldMeta } from '../world/data';
 
 const S = 2; // pixel per metro della mappa prerenderizzata
@@ -53,7 +54,7 @@ export class Minimap {
     this.names(g, roads);
     g.textAlign = 'center'; g.font = 'bold 7px system-ui, sans-serif'; g.lineWidth = 2; g.strokeStyle = '#ffffffdd'; g.fillStyle = '#7a2b1c';
     const seen: string[] = [];
-    for (const [n, x, z] of props.labels) { if (seen.includes(n)) continue; seen.push(n); const t = n.length > 28 ? `${n.slice(0, 26)}…` : n; g.strokeText(t, x, z); g.fillText(t, x, z); }
+    for (const [name, x, z] of props.labels) { const n = mapLabel(name); if (seen.includes(n)) continue; seen.push(n); const t = n.length > 28 ? `${n.slice(0, 26)}…` : n; g.strokeText(t, x, z); g.fillText(t, x, z); }
   }
 
   private names(g: CanvasRenderingContext2D, roads: Road[]) {
@@ -73,7 +74,8 @@ export class Minimap {
     }
   }
 
-  draw(c: HTMLCanvasElement, x: number, z: number, yaw: number, metres: number, cars: { x: number; z: number }[], fit = false) {
+  /** `look`: direzione della telecamera, disegnata come un cono davanti alla freccia. */
+  draw(c: HTMLCanvasElement, x: number, z: number, yaw: number, metres: number, cars: { x: number; z: number }[], fit = false, look: number | null = null) {
     const g = c.getContext('2d')!, w = c.width, h = c.height;
     const k = fit ? Math.min(w / this.base.width, h / this.base.height) * S : w / metres;
     const cx = fit ? this.x0 + this.base.width / S / 2 : x, cz = fit ? this.z0 + this.base.height / S / 2 : z;
@@ -82,12 +84,18 @@ export class Minimap {
     g.imageSmoothingQuality = 'high';
     g.setTransform(k, 0, 0, k, w / 2 - cx * k, h / 2 - cz * k);
     g.drawImage(this.base, this.x0, this.z0, this.base.width / S, this.base.height / S);
-    const px = devicePixelRatio / k;
-    g.fillStyle = '#1f6fb2';
-    for (const a of cars) { g.beginPath(); g.arc(a.x, a.z, 3.2 * px, 0, 7); g.fill(); }
-    g.translate(x, z); g.rotate(-yaw);
+    // sulla minimappa i simboli seguono la tela, non lo schermo: restano della stessa grandezza a ogni zoom
+    const px = (fit ? devicePixelRatio * 1.5 : w / 200) / k;
+    g.fillStyle = '#1f6fb2'; g.strokeStyle = '#fff'; g.lineWidth = 1.2 * px;
+    for (const a of cars) { g.beginPath(); g.arc(a.x, a.z, 3.2 * px, 0, 7); g.fill(); g.stroke(); }
+    g.translate(x, z);
+    if (look !== null) { // dove guarda la telecamera, che in auto e' libera dalla direzione di marcia
+      const f = g.createRadialGradient(0, 0, 0, 0, 0, 46 * px); f.addColorStop(0, '#07192a66'); f.addColorStop(1, '#07192a00');
+      g.save(); g.rotate(-look); g.fillStyle = f; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 46 * px, -Math.PI / 2 - 0.62, -Math.PI / 2 + 0.62); g.closePath(); g.fill(); g.restore();
+    }
+    g.rotate(-yaw);
     g.beginPath(); g.moveTo(0, -9 * px); g.lineTo(6 * px, 7 * px); g.lineTo(0, 4 * px); g.lineTo(-6 * px, 7 * px); g.closePath();
-    g.fillStyle = '#d3202a'; g.strokeStyle = '#fff'; g.lineWidth = 2 * px; g.stroke(); g.fill();
+    g.fillStyle = '#d3202a'; g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.lineWidth = 3 * px; g.stroke(); g.fill();
   }
 
   get roads() { return this.map.roads; }
