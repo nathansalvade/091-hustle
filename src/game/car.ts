@@ -13,6 +13,11 @@ const REST = 0.28, MAX_REV = 8;
  */
 export const grip = (slip: number) => { const a = Math.abs(slip) / 0.14; return a < 1 ? Math.sin(a * Math.PI / 2) : mix(1, 0.8, smooth(1, 3.5, a)); };
 
+/** Oltre questa distanza, in metri, un ostacolo non cambia il fascio dei fari. */
+export const BEAM = 12;
+/** Fascio dei fari con un ostacolo a `d` metri: la luce che lo colpisce resta quella di un muro a 12 m, invece di crescere senza limite. */
+export const beam = (d: number) => ({ power: Math.min(1, Math.max(d, 0.15) / BEAM) ** 1.3, angle: mix(1.1, 0.52, smooth(0.5, 7, d)) });
+
 export class Car {
   readonly group: THREE.Group;
   readonly body: RAPIER.RigidBody;
