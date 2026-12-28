@@ -1,4 +1,4 @@
-# Locarno 3D
+# 091-HUSTLE
 
 Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. In città si incontrano passanti, ciclisti e animali, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
 
@@ -11,18 +11,18 @@ Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/
 
 | Computer | File |
 |---|---|
-| Windows 10 o 11 | `Locarno3D-…-win-x64.exe` |
-| Mac con Apple Silicon (M1 e successivi) | `Locarno3D-…-mac-arm64.dmg` |
-| Mac con Intel | `Locarno3D-…-mac-x64.dmg` |
+| Windows 10 o 11 | `091-HUSTLE-…-win-x64.exe` |
+| Mac con Apple Silicon (M1 e successivi) | `091-HUSTLE-…-mac-arm64.dmg` |
+| Mac con Intel | `091-HUSTLE-…-mac-x64.dmg` |
 
 Le applicazioni non sono firmate con un certificato a pagamento, quindi il sistema mostra un avviso.
 
 **Windows (SmartScreen).** Compare «PC protetto da Windows». Scegli **Ulteriori informazioni**, poi **Esegui comunque**.
 
-**macOS (Gatekeeper).** Apri il `.dmg` e trascina Locarno 3D in Applicazioni. Al primo avvio macOS lo blocca: chiudi l'avviso, apri **Impostazioni di Sistema → Privacy e sicurezza**, scorri fino al messaggio su Locarno 3D e scegli **Apri comunque**. Se invece macOS dice che l'app è danneggiata, togli l'attributo di quarantena dal Terminale:
+**macOS (Gatekeeper).** Apri il `.dmg` e trascina 091-HUSTLE in Applicazioni. Al primo avvio macOS lo blocca: chiudi l'avviso, apri **Impostazioni di Sistema → Privacy e sicurezza**, scorri fino al messaggio su 091-HUSTLE e scegli **Apri comunque**. Se invece macOS dice che l'app è danneggiata, togli l'attributo di quarantena dal Terminale:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/Locarno 3D.app"
+xattr -dr com.apple.quarantine "/Applications/091-HUSTLE.app"
 ```
 
 ## Aggiornare
@@ -31,6 +31,8 @@ Nel menu, in basso a destra, **Aggiorna** controlla se su GitHub c'è una versio
 
 - **Windows:** il gioco scarica l'aggiornamento, si chiude, si aggiorna e si riapre. Scarica solo le parti cambiate; se non è possibile, scarica il pacchetto intero.
 - **macOS:** si apre la pagina della release, da cui scaricare il nuovo `.dmg`. L'installazione automatica richiederebbe un certificato Apple a pagamento.
+
+Fino alla 0.2.3 il gioco si chiamava Locarno 3D. Su Windows l'aggiornamento sostituisce quella installazione. Su macOS 091-HUSTLE si aggiunge: dopo averla provata puoi spostare nel Cestino la vecchia app «Locarno 3D». Le impostazioni restano.
 
 La versione 0.1.0 non ha questo tasto: chi ce l'ha deve scaricare a mano la versione più recente.
 

@@ -66,8 +66,8 @@ jobs:
         env: { COLLAUDO_DIR: "${{ github.workspace }}/release" }
         run: |
           $setup = Get-ChildItem release/*.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList '/S', "/D=C:\Locarno3D" -Wait
-          $p = Start-Process 'C:\Locarno3D\Locarno 3D.exe' -ArgumentList '--collaudo' -PassThru
+          Start-Process $setup.FullName -ArgumentList '/S', "/D=C:\091-HUSTLE" -Wait
+          $p = Start-Process 'C:\091-HUSTLE\091-HUSTLE.exe' -ArgumentList '--collaudo' -PassThru
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'Il gioco non termina il collaudo' }
           Get-Content release/collaudo.json
           if ($p.ExitCode -ne 0) { throw "Collaudo fallito: $($p.ExitCode)" }
@@ -78,15 +78,15 @@ jobs:
         # Il primo avvio traduce tutto Electron, percio' ha un limite di tempo piu' alto.
         run: |
           softwareupdate --install-rosetta --agree-to-license || true
-          app="/Applications/Locarno 3D.app"
+          app="/Applications/091-HUSTLE.app"
           for arch in arm64 x64; do
             mnt=$(mktemp -d)
             hdiutil attach -nobrowse -mountpoint "$mnt" release/*-"$arch".dmg > /dev/null
-            rm -rf "$app"; cp -R "$mnt/Locarno 3D.app" /Applications/
+            rm -rf "$app"; cp -R "$mnt/091-HUSTLE.app" /Applications/
             hdiutil detach "$mnt"
             codesign --verify --deep "$app"
-            file "$app/Contents/MacOS/Locarno 3D"
-            COLLAUDO_MINUTI=$([ "$arch" = x64 ] && echo 15 || echo 4) "$app/Contents/MacOS/Locarno 3D" --collaudo
+            file "$app/Contents/MacOS/091-HUSTLE"
+            COLLAUDO_MINUTI=$([ "$arch" = x64 ] && echo 15 || echo 4) "$app/Contents/MacOS/091-HUSTLE" --collaudo
             mv release/collaudo.png "release/collaudo-$arch.png"; mv release/collaudo.json "release/collaudo-$arch.json"
           done
       - uses: actions/upload-artifact@v4
@@ -125,4 +125,4 @@ jobs:
           cat SHA256SUMS.txt
           # --target crea il tag se non esiste ancora
           gh release create "$tag" *.exe *.dmg *.exe.blockmap latest.yml SHA256SUMS.txt --target "$GITHUB_SHA" \
-            --title "Locarno 3D $tag" --notes-file "../docs/note/$tag.md"
+            --title "091-HUSTLE $tag" --notes-file "../docs/note/$tag.md"

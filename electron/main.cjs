@@ -9,6 +9,8 @@ const ROOT = path.join(__dirname, '..', 'dist');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required'); // il lago si sente gia' nel menu
+// Il gioco si chiamava Locarno 3D: la cartella dei dati resta quella, cosi' le impostazioni non si perdono.
+app.setPath('userData', path.join(app.getPath('appData'), 'Locarno 3D'));
 const smoke = process.argv.includes('--collaudo');
 if (smoke) { app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('enable-unsafe-swiftshader'); }
 
@@ -55,7 +57,7 @@ app.whenReady().then(() => {
   // garanzia: la pagina del gioco non esce mai in rete; solo «Aggiorna» contatta GitHub, da una sessione separata
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_d, done) => done({ cancel: true }));
   const win = new BrowserWindow({
-    width: 1440, height: 860, minWidth: 900, minHeight: 600, backgroundColor: '#0e1a22', title: 'Locarno 3D', autoHideMenuBar: true,
+    width: 1440, height: 860, minWidth: 900, minHeight: 600, backgroundColor: '#0e1a22', title: '091-HUSTLE', autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: !smoke },
   });
   win.removeMenu?.();
