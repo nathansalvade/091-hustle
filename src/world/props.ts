@@ -49,10 +49,15 @@ const PANES = () => mergeGeometries([new THREE.BoxGeometry(3.76, 2.0, 0.015).tra
 const SOLID: Record<string, [number, number, number, number]> = { bench: [0.85, 0.35, 0.28, 0], rack: [1.0, 0.4, 0.4, 0], bikes: [2.0, 0.5, 0.6, 0.3], recycling: [1.9, 0.75, 0.57, 0], billboard: [1.4, 1.2, 0.08, 0], shelter: [2, 1.2, 0.06, -0.7], meter: [0.17, 0.9, 0.13, 0], charger: [0.22, 0.8, 0.15, 0] };
 const COLLIDE: Record<string, [number, number]> = { lamp: [0.13, 6], bin: [0.23, 0.9], fountain: [1.55, 0.7], tap: [0.2, 1], bollard: [0.1, 0.95], stop: [0.06, 2.7], signal: [0.09, 3.3], flag: [0.08, 7], post: [0.25, 1.4], hydrant: [0.14, 0.85] };
 
+/** Oggetti alti, che si riconoscono anche da lontano. */
+const TALL = new Set(['lamp', 'flag', 'shelter', 'signal', 'fountain']);
+
 export class Props {
   readonly group = new THREE.Group();
   readonly night = { value: 0 };
   readonly lamps: THREE.Vector3[] = [];
+  private readonly spread: { mesh: THREE.InstancedMesh; all: Float32Array; tall: boolean }[] = [];
+  private readonly last = new THREE.Vector2(1e9, 0);
   private readonly lights: THREE.PointLight[] = [];
   private readonly mat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
 
@@ -92,9 +97,9 @@ export class Props {
         if (kind === 'lamp') this.lamps.push(new THREE.Vector3(1.1 * Math.sin(yaw) + x, y + 5.9, 1.1 * Math.cos(yaw) + z));
       });
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
       this.group.add(mesh);
-      if (panes) { panes.computeBoundingSphere(); this.group.add(panes); }
+      this.spread.push({ mesh, all: Float32Array.from(mesh.instanceMatrix.array), tall: TALL.has(kind) });
+      if (panes) { this.group.add(panes); this.spread.push({ mesh: panes, all: Float32Array.from(panes.instanceMatrix.array), tall: false }); }
     }
     this.group.add(roadSigns(p, lift, this.mat, (x, y, z, h) => this.ph.cylinder(x, y - 0.2, z, 0.045, h + 0.2)));
     const parts: THREE.BufferGeometry[] = [];
@@ -123,6 +128,18 @@ export class Props {
     }
     for (const f of map.fence) for (let i = 1; i < f.length; i++) this.ph.wall(f[i - 1], f[i], map.lakeY - 5, map.lakeY + 7, 0.3, true);
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffd29a, 0, 26, 1.6); this.lights.push(l); this.group.add(l); }
+  }
+
+  /** Tiene nelle maglie solo gli oggetti vicini: panchine e biciclette a mezzo chilometro non si distinguono. */
+  cull(x: number, z: number, radius: number) {
+    if (Math.hypot(this.last.x - x, this.last.y - z) < 8) return;
+    this.last.set(x, z);
+    for (const s of this.spread) {
+      const r = radius * (s.tall ? 2.2 : 1); let n = 0;
+      for (let i = 0; i < s.all.length; i += 16) if ((s.all[i + 12] - x) ** 2 + (s.all[i + 14] - z) ** 2 < r * r) s.mesh.instanceMatrix.array.set(s.all.subarray(i, i + 16), 16 * n++);
+      s.mesh.count = n; s.mesh.instanceMatrix.needsUpdate = true;
+      if (n) s.mesh.computeBoundingSphere();
+    }
   }
 
   /** Solo i sei lampioni piu' vicini proiettano luce vera. */

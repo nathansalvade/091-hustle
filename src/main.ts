@@ -73,12 +73,13 @@ async function main() {
   props.lamps.push(...station.lamps);
   const water = makeWater(map.lakeY, detail);
   const sky = new Sky(renderer, scene, q.shadow);
+  Object.entries({ terreno: terrain.group, strade: streets.group, edifici: buildings.group, sfondo: far, alberi: trees.group, arredo: props.group, stazione: station.group, lago: water.mesh }).forEach(([n, o]) => { o.name = n; });
   scene.add(terrain.group, streets.group, buildings.group, far, trees.group, props.group, station.group, water.mesh);
   for (const m of far.children as THREE.Mesh[]) if (m.name === 'near' || m.name === 'horizon') { const c = new THREE.Mesh(m.geometry, m.material); c.position.copy(m.position); c.scale.copy(m.scale); sky.addToReflections(c); }
 
   terrain.heights.all().forEach((t) => ph.heightfield(t));
   buildings.solids.forEach((s) => ph.mesh(s));
-  for (const t of trees.list) ph.cylinder(t.x, t.y - 0.5, t.z, t.kind === 4 ? 0.3 : Math.min(0.5, Math.max(0.14, t.r * 0.05)), t.kind === 4 ? t.h + 0.5 : 4);
+  for (const t of trees.list) ph.cylinder(t.x, t.y - 0.5, t.z, t.kind === 4 || t.kind === 7 ? 0.3 : Math.min(0.5, Math.max(0.14, t.r * 0.05)), t.kind === 4 || t.kind === 7 ? t.h + 0.5 : 4);
   const { area: a, origin: o } = meta, W = a.eMin - o.e + 1, E = a.eMax - o.e - 1, N = -(a.nMax - o.n) + 1, S = -(a.nMin - o.n) - 1;
   ph.wall([W, N], [E, N], -20, 260, 1); ph.wall([W, S], [E, S], -20, 260, 1); ph.wall([W, N], [W, S], -20, 260, 1); ph.wall([E, N], [E, S], -20, 260, 1);
 
@@ -91,7 +92,7 @@ async function main() {
   const cars = spots.map(([x, z, yaw, type]) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); return c; });
   const lots = propsData.cars.filter(([x, , z]) => propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
   const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
-  scene.add(parked.group);
+  parked.group.name = 'sosta'; scene.add(parked.group);
   const dials = new Dials(), driver = new Figure(), skids = new Skids(), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
@@ -236,6 +237,7 @@ async function main() {
       camDist = free < camDist ? free : camDist + (free - camDist) * (1 - Math.exp(-dt * 5));
       eye.copy(at).addScaledVector(back, camDist);
     }
+    (car ? driver : player.model).detail(eye.distanceTo(focus) - (car ? 0 : 0.8));
     trees.reveal(car ? eye : null, first ? eye : at);
     player.model.g.visible = !car && !first;
     if (car) { headlight.intensity = 260 * night; headlight.position.set(0, 0.35, -2.1).applyQuaternion(car.group.quaternion).add(car.group.position); headlight.target.position.set(0, -0.6, -14).applyQuaternion(car.group.quaternion).add(car.group.position); } else headlight.intensity = 0;
@@ -259,7 +261,7 @@ async function main() {
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked);
     buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
-    props.update(c, sky.night); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed;
+    props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
     if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, 220, dots);

@@ -18,10 +18,32 @@ export function solidOf(m: THREE.Mesh): Solid {
   return { positions: out, indices: Uint32Array.from(m.geometry.getIndex()!.array) };
 }
 
+/** Divide una maglia dello sfondo in spicchi attorno all'area: quelli alle spalle della telecamera non si disegnano. */
+function sectors(m: THREE.Mesh, n = 12): THREE.Mesh[] {
+  const g = m.geometry, p = g.getAttribute('position'), index = g.getIndex()!, by: number[][] = Array.from({ length: n }, () => []), v = new THREE.Vector3();
+  m.updateMatrix();
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    v.fromBufferAttribute(p, a).applyMatrix4(m.matrix);
+    by[Math.min(n - 1, Math.floor((Math.atan2(v.z, v.x) / (Math.PI * 2) + 0.5) * n))].push(a, b, c);
+  }
+  return by.filter((k) => k.length).map((k) => {
+    const o = new THREE.BufferGeometry(), box = new THREE.Box3();
+    for (const [name, at] of Object.entries(g.attributes)) o.setAttribute(name, at);
+    o.setIndex(k);
+    // il volume di ogni spicchio e' il suo, non quello dei vertici condivisi
+    for (const i of k) box.expandByPoint(v.fromBufferAttribute(p, i));
+    o.boundingBox = box; o.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const s = new THREE.Mesh(o, m.material); s.name = m.name; s.position.copy(m.position); s.scale.copy(m.scale); s.quaternion.copy(m.quaternion);
+    return s;
+  });
+}
+
 export class Buildings {
   readonly group = new THREE.Group();
   readonly far = new THREE.Group();
   readonly solids: Solid[] = [];
+  private readonly trims: { mesh: THREE.Mesh; x: number; z: number }[] = [];
   readonly windows = new Windows();
   private readonly walls: THREE.Material;
   private readonly roofs: THREE.Material;
@@ -42,10 +64,17 @@ export class Buildings {
         for (let i = 0; i < s.indices.length; i += 3) { const t = [...s.indices.subarray(i, i + 3)]; if (!cutAll(t.map(at))) keep.push(...t); }
         if (keep.length < s.indices.length) { s.indices = Uint32Array.from(keep); m.geometry.setIndex(keep); }
         this.group.add(m);
+        if (m.name === 'trims') this.trims.push({ mesh: m, x: (ix + 0.5) * this.meta.tileSize, z: -(iz + 0.5) * this.meta.tileSize });
         if (m.name !== 'trims') this.solids.push(s);
       }
       this.windows.add(win, (ix + 0.5) * this.meta.tileSize, -(iz + 0.5) * this.meta.tileSize);
     }));
+  }
+
+  /** Cornici e comignoli da lontano non si distinguono: si disegnano solo nei tasselli vicini. */
+  cull(x: number, z: number) {
+    const h = this.meta.tileSize / 2;
+    for (const t of this.trims) t.mesh.visible = Math.hypot(Math.max(Math.abs(t.x - x) - h, 0), Math.max(Math.abs(t.z - z) - h, 0)) < 220;
   }
 
   /** Versante e montagne: solo da vedere, fuori dall'area percorribile. */
@@ -56,7 +85,7 @@ export class Buildings {
       m.material = building
         ? new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness: 0.95 })
         : new THREE.MeshStandardMaterial({ map: m.name === 'near' ? near : hor, roughness: 1, envMapIntensity: 0.7 });
-      this.far.add(m);
+      for (const part of sectors(m)) this.far.add(part);
     }
     return this.far;
   }
