@@ -4,6 +4,8 @@ import type { MapData, PropsData } from './data';
 import type { Physics } from '../game/physics';
 import { solidOf } from './buildings';
 import { roadSigns } from './roadsigns';
+import { WALK_GLSL } from './streets';
+import type { Detail } from './detail';
 
 export const paint = (g: THREE.BufferGeometry, color: number, glow = 0) => {
   const n = g.index ? g.toNonIndexed() : g, c = new THREE.Color(color), k = n.getAttribute('position').count, a = new Float32Array(k * 4);
@@ -63,7 +65,7 @@ export class Props {
   private readonly lights: THREE.PointLight[] = [];
   private readonly mat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
 
-  constructor(private readonly ph: Physics) {
+  constructor(private readonly ph: Physics, private readonly detail: Detail) {
     this.mat.onBeforeCompile = (s) => {
       s.uniforms.uNight = this.night;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; varying vec4 vC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC=aCol;');
@@ -71,6 +73,17 @@ export class Props {
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=vC.rgb;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vC.rgb*vC.a*(.05+uNight*6.);');
     };
+  }
+
+  private stone() {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+    m.onBeforeCompile = (s) => {
+      s.uniforms.uRoad = { value: this.detail.road };
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; varying float vCap; varying vec3 vW,vN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCap=aCol.r; vW=position; vN=normal;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vCap; varying vec3 vW,vN; uniform sampler2D uRoad;\n${WALK_GLSL}`)
+        .replace('#include <color_fragment>', 'diffuseColor.rgb=vCap>.5?vec3(.40,.39,.37)*(.7+.6*texture2D(uRoad,vW.xz*.45+vW.y*.3).r):wallStone(vW,vN,uRoad,.5);');
+    };
+    return m;
   }
 
   private static(g: THREE.BufferGeometry, collide: boolean, material: THREE.Material = this.mat) {
@@ -104,22 +117,24 @@ export class Props {
       if (panes) { this.group.add(panes); this.spread.push({ mesh: panes, all: Float32Array.from(panes.instanceMatrix.array), tall: false }); }
     }
     this.group.add(roadSigns(p, lift, this.mat, (x, y, z, h) => this.ph.cylinder(x, y - 0.2, z, 0.045, h + 0.2)));
-    const parts: THREE.BufferGeometry[] = [];
-    const seg = (a: [number, number, number], b: [number, number, number], h: number, t: number, lift: number, col: number) => {
+    const parts: THREE.BufferGeometry[] = [], stones: THREE.BufferGeometry[] = [];
+    const seg = (a: [number, number, number], b: [number, number, number], h: number, t: number, lift: number, col: number, into = parts) => {
       const l = Math.hypot(b[0] - a[0], b[2] - a[2]);
       if (l < 0.05) return;
       const g = paint(new THREE.BoxGeometry(l + t, h, t), col);
       g.applyMatrix4(new THREE.Matrix4().makeShear((b[1] - a[1]) / l, 0, 0, 0, 0, 0));
       g.rotateY(-Math.atan2(b[2] - a[2], b[0] - a[0])); g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + lift + h / 2, (a[2] + b[2]) / 2);
-      parts.push(g);
+      into.push(g);
     };
     for (const w of p.walls.filter((k) => !k.p.every(([x, , z]) => x > 429 && x < 438 && z > -353 && z < -333))) for (let i = 1; i < w.p.length; i++) {
       const [a, b] = [w.p[i - 1], w.p[i]], y0 = Math.min(a[1], b[1]) - 0.5, y1 = Math.max(a[1], b[1]) + w.h;
       if (w.k === 'fence' || w.k === 'guard_rail') { seg(a, b, 0.05, 0.05, w.h - 0.05, 0x4a4f52); seg(a, b, 0.04, 0.04, w.h * 0.5, 0x4a4f52); parts.push(cyl(0.03, 0.03, w.h, a[0], a[1], a[2], 0x4a4f52, 0, 6)); }
-      else seg(a, b, w.h + 0.6, w.k === 'hedge' ? 0.8 : 0.35, -0.6, w.k === 'hedge' ? 0x3c5a2c : 0xb5ab9a);
+      else if (w.k === 'hedge') seg(a, b, w.h + 0.6, 0.8, -0.6, 0x3c5a2c);
+      else { seg(a, b, w.h + 0.52, 0.35, -0.6, 0x000000, stones); seg(a, b, 0.09, 0.46, w.h - 0.09, 0xffffff, stones); } // muro a conci e copertina in granito
       this.ph.wall([a[0], a[2]], [b[0], b[2]], y0, y1, w.k === 'hedge' ? 0.8 : 0.3);
     }
     if (parts.length) this.static(mergeGeometries(parts), false);
+    if (stones.length) this.static(mergeGeometries(stones), false, this.stone());
     const deckY = map.lakeY + 1.05;
     for (const d of map.decks) {
       const ring = (r: [number, number][]) => r.map(([x, z]) => new THREE.Vector2(x, -z));
@@ -130,7 +145,6 @@ export class Props {
     }
     for (const f of map.fence) for (let i = 1; i < f.length; i++) this.ph.wall(f[i - 1], f[i], map.lakeY - 5, map.lakeY + 7, 0.3, true);
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffd29a, 0, 26, 1.6); this.lights.push(l); this.group.add(l); }
-    this.glow();
   }
 
   /** Tiene nelle maglie solo gli oggetti vicini: panchine e biciclette a mezzo chilometro non si distinguono. */
@@ -167,6 +181,7 @@ export class Props {
   /** Solo i sei lampioni piu' vicini proiettano luce vera. */
   update(p: THREE.Vector3, night: number) {
     this.night.value = night;
+    if (!this.glows.length) this.glow(); // al primo fotogramma ci sono anche i lampioni della stazione
     this.dusk.value = night; for (const o of this.glows) o.visible = night > 0.03;
     const near = night > 0.05 ? this.lamps.map((l) => [l.distanceToSquared(p), l] as const).sort((a, b) => a[0] - b[0]).slice(0, this.lights.length) : [];
     this.lights.forEach((l, i) => { l.intensity = near[i] ? 85 * night : 0; if (near[i]) l.position.copy(near[i][1]); });

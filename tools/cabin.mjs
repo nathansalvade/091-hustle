@@ -25,12 +25,14 @@ for (const [name, [i, x, z, yaw]] of Object.entries(RUNS)) {
       if (g.car && g.car !== c) { g.input.hold('Space', true); g.advance(4); g.input.hold('Space', false); tap('KeyE'); }
       if (g.car !== c) { g.player.place(x + 2.4, g.height(x + 2.4, z) + 0.1, z); c.start(); c.upright(x, g.height(x, z), z, yaw); g.advance(0.8); tap('KeyE'); } else { c.upright(x, g.height(x, z), z, yaw); g.advance(0.8); }
       if (g.car !== c) return { errore: 'non sale' };
-      g.player.yaw = yaw; g.first(inside); g.look(inside ? 0.09 : 0.16);
+      g.player.yaw = yaw; g.first(inside); g.look(inside ? c.spec.gaze : 0.16);
       g.input.hold('KeyW', true); g.advance(1.6); g.input.hold('KeyA', true); g.advance(0.35); g.input.hold('KeyA', false); g.input.hold('KeyW', false);
       g.draw(); while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60)); g.draw();
       const r = g.renderer.info.render; return { kmh: Math.round(c.speed * 3.6), calls: r.calls, tri: r.triangles, via: g.street };
     }, [i, x, z, yaw, inside]);
-    await page.waitForTimeout(700); // la dissolvenza dall'apertura deve finire
+    // la dissolvenza dall'apertura deve finire: qui dura quanto il renderer, non un tempo fisso
+    await page.waitForFunction(() => window.getComputedStyle(document.querySelector('#velo')).opacity === '0', null, { timeout: 30000 });
+    await page.waitForTimeout(700);
     await page.screenshot({ path: `${dir}/${name}-${inside ? 'dentro' : 'fuori'}.png` });
     console.log(name, inside ? 'dentro' : 'fuori', JSON.stringify(info));
   }

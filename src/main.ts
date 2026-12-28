@@ -66,7 +66,7 @@ async function main() {
   const far = await step(buildings.loadFar());
   const trees = new Trees();
   await step(trees.load());
-  const props = new Props(ph);
+  const props = new Props(ph, detail);
   const streets = new Streets(meta, terrain.heights, detail, ph);
   await step(streets.load());
   props.build(propsData, map, (x, z) => streets.lift(x, z));

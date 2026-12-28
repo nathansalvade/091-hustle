@@ -12,7 +12,8 @@ export class Pace {
 
   /** `dt`: durata dell'ultimo fotogramma in secondi. Vero se la risoluzione e' cambiata. */
   frame(dt: number): boolean {
-    if (dt > 0.25) return false; // finestra nascosta o caricamento: non dice nulla sulla velocita'
+    if (dt > 1.5) return false; // finestra nascosta: non dice nulla sulla velocita'
+    dt = Math.min(dt, 0.25); // un caricamento isolato pesa poco, una serie di fotogrammi lentissimi conta
     this.slow = Math.max(0, this.slow + (dt > 1 / 42 ? dt : -dt * 2)); this.smooth = dt < 1 / 55 ? this.smooth + dt : Math.max(0, this.smooth - dt * 6);
     if (this.slow > 2.5 && this.level < Pace.STEPS.length - 1) { this.level++; this.slow = this.smooth = 0; return true; }
     // dopo due minuti fluidi vale la pena riprovare: magari era un altro programma a rubare tempo

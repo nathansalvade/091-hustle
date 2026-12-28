@@ -245,7 +245,7 @@ function skin(type: CarType, pass: 'vernice' | 'vetri' | 'dentro' | 'lontano' | 
   const { spec: s, sheet } = kit(type), sh = new Shell(s), hide = new THREE.Color(HIDE[type]);
   const painted = pass === 'vernice' || pass === 'lontano' || pass === 'sosta';
   const m = painted ? new THREE.MeshPhysicalMaterial({ color, roughness: 0.34, metalness: 0.42, clearcoat: 1, clearcoatRoughness: 0.035 })
-    : new THREE.MeshStandardMaterial(pass === 'vetri' ? { color: 0x0a0f11, roughness: 0.03, metalness: 0, transparent: true, depthWrite: false, opacity: s.glass.tint } : { color: 0xffffff, roughness: 0.95, side: THREE.BackSide });
+    : new THREE.MeshStandardMaterial(pass === 'vetri' ? { color: 0x0a0f11, roughness: 0.03, metalness: 0, transparent: true, depthWrite: false, opacity: s.glass.tint } : { color: 0xffffff, roughness: 0.95, side: THREE.BackSide, alphaToCoverage: true });
   if (!sheet) return m;
   m.customProgramCacheKey = () => `auto-${pass}-${type}`; // le misure dei vetri sono scritte nello shader
   m.onBeforeCompile = (g) => {
@@ -253,6 +253,7 @@ function skin(type: CarType, pass: 'vernice' | 'vetri' | 'dentro' | 'lontano' | 
     g.vertexShader = g.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFree,aFlank; varying float vFree,vFlank; varying vec3 vP,vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFree=aFree; vFlank=aFlank; vP=position; vO=normal;');
     g.fragmentShader = g.fragmentShader.replace('#include <common>', `#include <common>
       varying float vFree,vFlank; varying vec3 vP,vO; uniform sampler2D uMap,uMask; uniform vec2 uLamp; uniform vec4 uArch; uniform float uIn;
+      #define EDGE(v) clamp((v)/max(fwidth(v),1e-5)+.5,0.,1.)
       float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }`)
       .replace('#include <map_fragment>', `
       vec3 on=normalize(vO); float ax=abs(vP.x), solid=step(vFree,.5);
@@ -269,8 +270,9 @@ function skin(type: CarType, pass: 'vernice' | 'vetri' | 'dentro' | 'lontano' | 
       float trim=mk.r, glass=mk.g, lamp=mk.b;
       ${pass === 'dentro' ? `
       // da dentro il montante e' snello: la cornice nera attorno ai vetri si vede solo da fuori
-      if(solid>.5&&vP.z>${(s.glass.front[0] + 0.03).toFixed(2)}&&vP.z<${(s.glass.front[1] + 0.02).toFixed(2)}&&(vFlank>11.42||(vFlank<11.12&&vP.y>${(sh.shoulder(-0.6) + 0.05).toFixed(2)}&&vP.z>${(s.glass.side[0] + 0.05).toFixed(2)}))) discard;` : ''}
-      ${pass === 'vetri' ? 'if(glass<.5||vFree>.5) discard;' : pass === 'lontano' || pass === 'sosta' ? '' : 'if(glass>.5) discard;'}
+      float slim=solid*step(${(s.glass.front[0] + 0.03).toFixed(2)},vP.z)*step(vP.z,${(s.glass.front[1] + 0.02).toFixed(2)})*max(EDGE(vFlank-11.42),EDGE(11.12-vFlank)*EDGE(vP.y-(${(sh.shoulder(-0.6) + 0.05).toFixed(2)}))*EDGE(vP.z-(${(s.glass.side[0] + 0.05).toFixed(2)})));
+      diffuseColor.a=min(1.-slim,EDGE(.5-glass)); if(diffuseColor.a<.02) discard;` : ''}
+      ${pass === 'vetri' ? 'if(glass<.5||vFree>.5) discard;' : pass === 'lontano' || pass === 'sosta' || pass === 'dentro' ? '' : 'if(glass>.5) discard;'}
       ${painted ? `diffuseColor.rgb=mix(diffuseColor.rgb${pass === 'sosta' ? '*vColor.rgb' : ''},ck.rgb,trim);` : pass === 'dentro' ? `if(vFree>.5) discard;
       // rivestimento: cielo e montanti chiari, pannelli porta scuri con una fascia in tinta coi sedili
       float up=vP.y-${(sh.shoulder(0)).toFixed(2)}; vec3 door=mix(vec3(.050,.051,.055),vec3(${hide.r.toFixed(3)},${hide.g.toFixed(3)},${hide.b.toFixed(3)}),smoothstep(-.30,-.29,up)*(1.-smoothstep(-.13,-.12,up)));
