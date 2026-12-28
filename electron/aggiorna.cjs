@@ -2,7 +2,7 @@
 const { app, ipcMain, session, shell } = require('electron');
 const { piuRecente } = require('./versione.cjs');
 
-const PAGINA = 'https://github.com/nathansalvade/locarno/releases/latest';
+const PAGINA = 'https://github.com/nathansalvade/091-hustle/releases/latest';
 // Su macOS l'installazione automatica richiede un certificato Apple a pagamento: li' si apre la pagina.
 const automatico = () => app.isPackaged && process.platform === 'win32';
 

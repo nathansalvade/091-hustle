@@ -4,7 +4,7 @@
   "copyright": "Dati © swisstopo, © OpenStreetMap contributors",
   "directories": { "output": "release", "buildResources": "build" },
   "files": ["dist/**", "electron/**", "package.json"],
-  "publish": { "provider": "github", "owner": "nathansalvade", "repo": "locarno" },
+  "publish": { "provider": "github", "owner": "nathansalvade", "repo": "091-hustle" },
   "asar": true,
   "artifactName": "Locarno3D-${version}-${os}-${arch}.${ext}",
   "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },

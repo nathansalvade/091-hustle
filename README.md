@@ -7,7 +7,7 @@ Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera)
 
 ## Installare
 
-Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/locarno/releases). Dopo l'installazione il gioco usa internet solo quando premi **Aggiorna**.
+Scarica il file adatto dalla pagina [Releases](https://github.com/nathansalvade/091-hustle/releases). Dopo l'installazione il gioco usa internet solo quando premi **Aggiorna**.
 
 | Computer | File |
 |---|---|
@@ -87,7 +87,7 @@ Servono [Node.js 22](https://nodejs.org) e [Git LFS](https://git-lfs.com).
 git lfs install
 ```
 ```bash
-git clone https://github.com/nathansalvade/locarno.git && cd locarno
+git clone https://github.com/nathansalvade/091-hustle.git && cd 091-hustle
 ```
 ```bash
 npm ci

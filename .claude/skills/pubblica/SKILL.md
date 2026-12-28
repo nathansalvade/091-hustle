@@ -9,7 +9,7 @@ Il lavoro è finito solo quando la release è visibile, con tutti i file. `.gith
 
 ## 1. Numero
 
-- `git fetch origin main`, poi le release esistenti: `gh api repos/nathansalvade/locarno/releases --jq '.[].tag_name'`.
+- `git fetch origin main`, poi le release esistenti: `gh api repos/nathansalvade/091-hustle/releases --jq '.[].tag_name'`.
 - Usa il numero dato dall'utente. Se non c'è e `package.json` ha già una versione non uscita, usa quella. Altrimenti aumenta l'ultima cifra dell'ultima release; la seconda cifra solo se l'utente lo chiede.
 - Una versione già uscita non si riusa e non si sovrascrive.
 - Se dall'ultima release non è cambiato nulla, dillo e fermati.
@@ -28,14 +28,14 @@ Il lavoro è finito solo quando la release è visibile, con tutti i file. `.gith
 ## 4. Pull request e merge
 
 - Commit, push, pull request verso `main` con titolo `Versione X.Y.Z: …`; se ne esiste già una per il ramo, usa quella.
-- Attendi che la CI sia verde sull'ultimo commit, poi unisci con un merge commit, indicando quel commit: `gh api -X PUT repos/nathansalvade/locarno/pulls/N/merge -f merge_method=merge -f sha=COMMIT`.
+- Attendi che la CI sia verde sull'ultimo commit, poi unisci con un merge commit, indicando quel commit: `gh api -X PUT repos/nathansalvade/091-hustle/pulls/N/merge -f merge_method=merge -f sha=COMMIT`.
 - Se ci sono conflitti, revisioni che chiedono modifiche o regole che bloccano il merge, non aggirarle: risolvi o riferisci.
 
 ## 5. Release
 
 - Segui l'esecuzione «Release» partita dal merge (Windows e macOS, di solito decine di minuti). Non restare in attesa attiva: pianifica un controllo e riprendi.
 - Se fallisce per un problema passeggero, rilancia i job falliti. Se è un difetto, correggilo con una nuova pull request: il numero resta lo stesso perché non è uscito nulla.
-- Verifica `gh api repos/nathansalvade/locarno/releases/tags/vX.Y.Z`: non bozza, 6 file (`.exe`, `.exe.blockmap`, due `.dmg`, `latest.yml`, `SHA256SUMS.txt`), nomi con il numero giusto.
+- Verifica `gh api repos/nathansalvade/091-hustle/releases/tags/vX.Y.Z`: non bozza, 6 file (`.exe`, `.exe.blockmap`, due `.dmg`, `latest.yml`, `SHA256SUMS.txt`), nomi con il numero giusto.
 
 ## 6. Risposta
 
