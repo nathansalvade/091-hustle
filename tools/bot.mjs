@@ -177,8 +177,27 @@ async function places() {
   console.log('== luoghi', res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'));
   return res.ok && !errors.length;
 }
-const only = process.argv.slice(2), modes = only.length ? only : ['piedi', 'auto', 'stazione', 'luoghi'];
-const ok = await Promise.all(modes.map((m) => (m === 'stazione' ? station() : m === 'luoghi' ? places() : run(m))));
+/** M apre la mappa; Esc la chiude e si continua a giocare; un altro Esc apre la pausa. */
+async function bigMap() {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 700 } }), errors = [];
+  page.setDefaultTimeout(120000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
+  await page.click('#play');
+  const state = (key) => page.evaluate((k) => {
+    const g = window.__gioco; g.input.lock = async () => true; if (k) { window.dispatchEvent(new window.KeyboardEvent('keydown', { code: k })); window.dispatchEvent(new window.KeyboardEvent('keyup', { code: k })); } g.advance(0.01);
+    return `${g.playing ? 'gioco' : 'pausa'}${document.querySelector('#big').hidden ? '' : ' + mappa'}`;
+  }, key);
+  const seen = [], want = ['gioco', 'gioco + mappa', 'gioco', 'gioco + mappa', 'gioco', 'pausa'];
+  for (const k of ['', 'KeyM', 'Escape', 'KeyM', 'KeyM', 'Escape']) seen.push(await state(k));
+  await page.close();
+  const ok = seen.join() === want.join() && !errors.length;
+  console.log('== mappa', ok ? 'OK' : 'FALLITO', '\n' + seen.join(' → '), errors.join('\n'));
+  return ok;
+}
+const only = process.argv.slice(2), modes = only.length ? only : ['piedi', 'auto', 'stazione', 'luoghi', 'mappa'];
+const ok = await Promise.all(modes.map((m) => (m === 'stazione' ? station() : m === 'mappa' ? bigMap() : m === 'luoghi' ? places() : run(m))));
 await browser.close();
 await server.close();
 process.exit(ok.every(Boolean) ? 0 : 1);
