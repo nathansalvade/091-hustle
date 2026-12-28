@@ -5,7 +5,7 @@ import { Figure } from './figure';
 import { pose, stride, type Motion } from './gait';
 import { mix } from './shape';
 
-const HALF = 0.55, RAD = 0.3, STAND = HALF + RAD;
+const HALF = 0.55, RAD = 0.3, GAP = 0.02, STAND = HALF + RAD + GAP; // il controller tiene la capsula 2 cm sopra il suolo: i piedi stanno sul suolo
 
 export class Player {
   readonly pos = new THREE.Vector3(); // piedi
@@ -28,7 +28,7 @@ export class Player {
   constructor(ph: Physics) {
     this.body = ph.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     this.collider = ph.world.createCollider(RAPIER.ColliderDesc.capsule(HALF, RAD), this.body);
-    const c = this.ctrl = ph.world.createCharacterController(0.02);
+    const c = this.ctrl = ph.world.createCharacterController(GAP);
     c.enableAutostep(0.42, 0.15, false);
     c.enableSnapToGround(0.45);
     c.setMaxSlopeClimbAngle((52 * Math.PI) / 180);
