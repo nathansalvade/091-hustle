@@ -274,18 +274,23 @@ class Streets:
 
     def _zebra(self):
         tree = shapely.STRtree([r["line"] for r in self.car])
-        done = []
+        done, doubles = [], 0
         for p, g in self.crossings:
             q = shapely.Point(p)
             r = self.car[tree.nearest(q)]
-            if r["line"].distance(q) > 1.5 or r["kind"] == "service" or r["surface"] in STONE or any(np.hypot(p[0] - a, p[1] - b) < 3.2 for a, b in done):
+            if r["line"].distance(q) > 1.5 or r["kind"] == "service" or r["surface"] in STONE:
                 continue
-            done.append(p)
             c, u = self.frame(r["line"], r["line"].project(q))
             left, right = self.span(np.array(p), u, r["w"], 12)
             v = np.array([-u[1], u[0]])
             n = max(3, int((left + right - 0.3) // 1.0))
             mid = np.array(p) + v * (left - right) / 2
+            # OSM segna a volte due volte lo stesso passaggio: conta l'ingombro delle strisce, non la distanza fra i punti
+            area = shapely.Polygon([mid + v * a * n / 2 + u * b * 2.2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            if any(area.intersects(z) for z in done):
+                doubles += 1
+                continue
+            done.append(area)
             for i in range(n):
                 self.quad(mid + v * (i - (n - 1) / 2), u, 2.0, 0.25, YELLOW)
             self.zebra.append((np.array(p), u, left, right))
@@ -296,6 +301,7 @@ class Streets:
                         continue
                     d = right if s > 0 else left
                     self.sign("pedoni", np.array(p) - v * s * (d + 0.45) - u * s * 2.6, u * s)
+        print("strisce pedonali", len(self.zebra), "doppie tolte", doubles)
 
     def sign(self, kind, at, u, text=""):
         """Segnale verticale: `u` e' il senso di marcia di chi lo legge."""
