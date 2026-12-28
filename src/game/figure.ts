@@ -91,8 +91,8 @@ function neckPoint(a: number, y: number) {
   return new THREE.Vector3(Math.sin(a) * rx, y, mix(0.007, 0.021, t) - Math.cos(a) * rz);
 }
 /** Pelle di testa e collo in una sola maglia, piu' fitta davanti, dove stanno i lineamenti. */
-function headGeometry() {
-  const U = 290, V = 176, N = 44, pos: number[] = [], col: number[] = [], rm: number[] = [], bone: number[] = [], weight: number[] = [], idx: number[] = [], d = new THREE.Vector3(), q = new THREE.Vector3(), k = new THREE.Color(), tint = (c: THREE.Color | number, t: number) => k.lerp(c instanceof THREE.Color ? c : new THREE.Color(c), t);
+function headGeometry(fine: boolean) {
+  const U = fine ? 290 : 104, V = fine ? 176 : 66, N = fine ? 44 : 16, pos: number[] = [], col: number[] = [], rm: number[] = [], bone: number[] = [], weight: number[] = [], idx: number[] = [], d = new THREE.Vector3(), q = new THREE.Vector3(), k = new THREE.Color(), tint = (c: THREE.Color | number, t: number) => k.lerp(c instanceof THREE.Color ? c : new THREE.Color(c), t);
   const aim = (a: number, b: number) => headPoint(d.set(Math.sin(a) * Math.sin(b), Math.cos(b), -Math.cos(a) * Math.sin(b)), q), turn = (i: number) => { const t = (i % U) / U * 2 - 1; return Math.PI * (0.38 * t + 0.62 * t ** 3); };
   // dove finisce la testa: appena sotto il bordo della mascella
   const ends = Array.from({ length: U + 1 }, (_, i) => { let lo = 1.6, hi = 3; for (let n = 0; n < 24; n++) { const b = (lo + hi) / 2; aim(turn(i), b); if (q.y > jaw(Math.cos(turn(i))) - 0.003) lo = b; else hi = b; } return lo; });
@@ -145,24 +145,25 @@ function face() {
   return parts;
 }
 /** Capelli: lati corti e sfumati, sopra ciuffi spettinati pettinati in avanti che cadono sulla fronte; poi le sopracciglia. */
-function hair() {
+function hair(fine: boolean) {
   const r = random(21), pos: number[] = [], nor: number[] = [], col: number[] = [], d = new THREE.Vector3(), c = new THREE.Color(), j = () => r() - 0.5;
   const strand = (p: THREE.Vector3, n: THREE.Vector3, comb: THREE.Vector3, len: number, w: number, tone: THREE.Color, k: number) => { const s = new THREE.Vector3().crossVectors(comb, n).normalize().multiplyScalar(w); for (const v of [p.clone().sub(s), p.clone().add(s), p.clone().addScaledVector(comb, len)]) { pos.push(...v.toArray()); nor.push(...n.toArray()); c.copy(tone).multiplyScalar(k); col.push(c.r, c.g, c.b); } };
-  for (let i = 0, N = 26000; i < N; i++) {
+  for (let i = 0, N = fine ? 26000 : 6000; i < N; i++) {
     const y = 1 - ((i + 0.5) / N) * 1.4, a = i * 2.399963, m = Math.sqrt(Math.max(0, 1 - y * y)); d.set(Math.cos(a) * m + j() * 0.02, y, Math.sin(a) * m + j() * 0.02).normalize();
     const h = shave(d); if (h < 0.06 + r() * 0.5) continue;
     const n = d.clone().multiply(new THREE.Vector3(1.25, 0.95, 1)).normalize(), comb = new THREE.Vector3(j() * 0.7, -0.5 * (1 - d.y), -0.55 + j() * 0.5).addScaledVector(n, 1.1).normalize();
-    strand(headPoint(d).add(HEAD), n, comb, 0.001 + h * 0.0042, 0.00042, HAIR, 0.7 + r() * 1.1);
+    strand(headPoint(d).add(HEAD), n, comb, 0.001 + h * 0.0042, fine ? 0.00042 : 0.00085, HAIR, 0.7 + r() * 1.1);
   }
   // ogni ciuffo ha una punta propria, verso cui convergono le ciocche vicine
   const lie = (v: THREE.Vector3, turn: number, high: number) => { const c = Math.cos(turn), s = Math.sin(turn), o = new THREE.Vector3(v.x, Math.max(v.z < 0 ? 0.41 * smooth(0, -0.35, v.z) : -1, v.y * c + v.z * s), v.z * c - v.y * s).normalize(); return headPoint(o).add(HEAD).addScaledVector(o, high); };
   const spread = (i: number, n: number, low: number) => { const y = 1 - ((i + 0.5) / n) * (1 - low), a = i * 2.399963, m = Math.sqrt(1 - y * y); return new THREE.Vector3(Math.cos(a) * m, y, Math.sin(a) * m); };
   const tufts = Array.from({ length: 170 }, (_, i) => { const v = spread(i, 170, 0.24), full = smooth(0.36, 0.78, v.y), twist = v.clone(); twist.x += j() * 0.34; return { v, full, tip: lie(twist.normalize(), mix(-0.26, 0.44, smooth(0.7, 0.05, v.z)) * mix(0.45, 1, full) * (0.8 + r() * 0.45), mix(0.003, 0.011 + r() * 0.015, full)), tone: 0.75 + r() * 0.6 }; });
-  for (let i = 0; i < 8500; i++) {
-    const v = spread(i, 8500, 0.26); if (shave(v) < 0.42 + 0.25 * r()) continue;
+  const locks = fine ? 8500 : 3000, bits = fine ? 5 : 3;
+  for (let i = 0; i < locks; i++) {
+    const v = spread(i, locks, 0.26); if (shave(v) < 0.42 + 0.25 * r()) continue;
     const near = tufts.reduce((a, b) => (b.v.distanceToSquared(v) < a.v.distanceToSquared(v) ? b : a)), root = headPoint(v).add(HEAD), tip = near.tip.clone().add(new THREE.Vector3(j(), j(), j()).multiplyScalar(0.011)).lerp(root, r() * 0.35); if (tip.distanceTo(root) > 0.055) continue;
-    const mid = root.clone().lerp(tip, 0.45).addScaledVector(v, mix(0.003, 0.017, near.full) * (0.7 + r() * 0.6)), side = new THREE.Vector3().crossVectors(tip.clone().sub(root), v).normalize(), w = 0.0009 + r() * 0.0006, tone = near.tone * (0.8 + r() * 0.45), at = (u: number) => root.clone().multiplyScalar((1 - u) ** 2).addScaledVector(mid, 2 * u * (1 - u)).addScaledVector(tip, u * u);
-    for (let s = 0; s < 5; s++) { const u = s / 5, e = (s + 1) / 5, p = at(u), q = at(e), a = side.clone().multiplyScalar(w * (1 - u ** 3)), b = side.clone().multiplyScalar(w * (1 - e ** 3)), n = v.clone().addScaledVector(q.clone().sub(p).normalize(), 0.35).addScaledVector(side, j() * 0.5).normalize();
+    const mid = root.clone().lerp(tip, 0.45).addScaledVector(v, mix(0.003, 0.017, near.full) * (0.7 + r() * 0.6)), side = new THREE.Vector3().crossVectors(tip.clone().sub(root), v).normalize(), w = (0.0009 + r() * 0.0006) * (fine ? 1 : 1.75), tone = near.tone * (0.8 + r() * 0.45), at = (u: number) => root.clone().multiplyScalar((1 - u) ** 2).addScaledVector(mid, 2 * u * (1 - u)).addScaledVector(tip, u * u);
+    for (let s = 0; s < bits; s++) { const u = s / bits, e = (s + 1) / bits, p = at(u), q = at(e), a = side.clone().multiplyScalar(w * (1 - u ** 3)), b = side.clone().multiplyScalar(w * (1 - e ** 3)), n = v.clone().addScaledVector(q.clone().sub(p).normalize(), 0.35).addScaledVector(side, j() * 0.5).normalize();
       for (const [o, l] of [[p.clone().sub(a), u], [p.clone().add(a), u], [q.clone().sub(b), e], [p.clone().add(a), u], [q.clone().add(b), e], [q.clone().sub(b), e]] as const) { pos.push(...o.toArray()); nor.push(...n.toArray()); c.copy(HAIR).multiplyScalar(tone * (0.5 + l * 0.85)); col.push(c.r, c.g, c.b); } }
   }
   for (const k of [-1, 1]) for (let i = 0; i < 70; i++) { const u = (i / 69) * 1.9 - 0.95, x = u * 0.0143, y = 0.0039 * (1 - Math.abs(u) ** 2.2) - u * k * 0.0004, z = 0.0142 * Math.sqrt(Math.max(0, 1 - (x / 0.0186) ** 2 - (y / 0.0138) ** 2)); strand(new THREE.Vector3(k * 0.0333 + x, HEAD.y + 0.0085 + y, HEAD.z - 0.0711 - z), new THREE.Vector3(0, 0.4, -1).normalize(), new THREE.Vector3(u * 0.7, 0.55, -1).normalize(), 0.0036, 0.00022, BROW, 0.4); }
@@ -188,7 +189,13 @@ function shoe(k: number) {
   return mergeGeometries(parts)!.translate(x, 0, 0.012);
 }
 
+/** Testa e capelli costano mezzo secondo di calcolo: chi cammina e chi guida usano le stesse forme. */
+const SHAPES = new Map<string, THREE.BufferGeometry>();
+const once = (key: string, make: () => THREE.BufferGeometry) => { let g = SHAPES.get(key); if (!g) SHAPES.set(key, g = make()); return g; };
+
 export class Figure {
+  private readonly close: THREE.Object3D[] = [];
+  private readonly away: THREE.Object3D[] = [];
   readonly g = new THREE.Group();
   /** Corpo senza il gruppo esterno: rotazioni e quota della posa. */
   readonly bones = Object.fromEntries(NAMES.map((n) => { const b = new THREE.Bone(); b.name = n; b.rotation.order = 'YXZ'; return [n, b]; })) as Record<Name, THREE.Bone>;
@@ -198,8 +205,8 @@ export class Figure {
     for (const n of NAMES) { const p = PARENT[n]; b[n].position.copy(at(n)).sub(p ? at(p) : new THREE.Vector3()); if (p) b[p].add(b[n]); else g.add(b[n]); }
     g.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(NAMES.map((n) => b[n]));
-    const cloth = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); o.bind(skeleton, new THREE.Matrix4()); };
-    const fixed = (n: Name, geo: THREE.BufferGeometry, m: THREE.Material, cast = true) => { const p = at(n); const o = new THREE.Mesh(geo.translate(-p.x, -p.y, -p.z), m); o.castShadow = cast; o.receiveShadow = true; b[n].add(o); };
+    const cloth = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); o.bind(skeleton, new THREE.Matrix4()); return o; };
+    const fixed = (n: Name, geo: THREE.BufferGeometry, m: THREE.Material, cast = true) => { const p = at(n); if (!geo.userData.placed) { geo.translate(-p.x, -p.y, -p.z); geo.userData.placed = true; } const o = new THREE.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = true; b[n].add(o); return o; };
 
     // maglietta aderente: spalle larghe, petto pieno, pieghe in vita
     const folds = (a: number, y: number, k: number) => 1 + k * (Math.sin(y * 105 + Math.sin(a * 2) * 2.2) * 0.6 + Math.sin(y * 61 + a * 3) * 0.4);
@@ -220,12 +227,17 @@ export class Figure {
     cloth(rig(tube([{ y: 1.01, rx: 0.148, rz: 0.106, n: 2.3 }, { y: 0.96, rx: 0.16, rz: 0.114, z: 0.004, n: 2.3 }, { y: 0.9, rx: 0.168, rz: 0.116, z: 0.006, n: 2.4 }, { y: 0.85, rx: 0.155, rz: 0.1, z: 0.006, n: 2.4 }, { y: 0.815, rx: 0.06, rz: 0.05, n: 2 }], 44, 20), [['hips', 9, 0]]), F.jeans);
     // girocollo a coste, collo robusto e testa
     cloth(rig(new THREE.TorusGeometry(0.0785, 0.006, 12, 56).scale(1.03, 0.98, 1.7).rotateX(Math.PI / 2 - 0.17).translate(0, 1.477, 0.016), [['chest', 9, 0]]), F.rib);
-    cloth(headGeometry(), M); fixed('head', mergeGeometries(face())!, M);
+    // testa e capelli in due versioni: quella fitta serve solo a pochi passi dal viso
+    const fine = cloth(once('testa', () => headGeometry(true)), M), light = cloth(once('testa da lontano', () => headGeometry(false)), M); fine.castShadow = false; this.close.push(fine); this.away.push(light); fixed('head', once('viso', () => mergeGeometries(face())!), M);
     const strands = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
     // le ciocche prendono la luce allo stesso modo sui due lati
     strands.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
-    fixed('head', hair(), strands, false);
+    this.close.push(fixed('head', once('capelli', () => hair(true)), strands, false)); this.away.push(fixed('head', once('capelli da lontano', () => hair(false)), strands, false));
+    this.detail(9);
   }
+
+  /** Sceglie la versione di testa e capelli secondo la distanza della telecamera, in metri. */
+  detail(d: number) { for (const o of this.close) o.visible = d < 1.8; for (const o of this.away) o.visible = d >= 1.8; }
 
   reset() { for (const n of NAMES) this.bones[n].rotation.set(0, 0, 0); this.bones.hips.position.copy(at('hips')); }
   /** Quota del punto piu' basso delle scarpe rispetto al gruppo. */

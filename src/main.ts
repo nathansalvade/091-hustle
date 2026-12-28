@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { json, setAnisotropy, type MapData, type PropsData, type WorldMeta } from './world/data';
+import { json, release, setAnisotropy, type MapData, type PropsData, type WorldMeta } from './world/data';
 import { makeDetail } from './world/detail';
 import { Terrain } from './world/terrain';
 import { Sky } from './world/sky';
@@ -7,13 +7,16 @@ import { makeWater } from './world/water';
 import { Buildings } from './world/buildings';
 import { Trees } from './world/trees';
 import { Props } from './world/props';
+import { Streets } from './world/streets';
 import { Station } from './world/station';
 import { Physics } from './game/physics';
 import { Input } from './game/input';
 import { Player } from './game/player';
 import { Car } from './game/car';
-import { RIDE } from './game/carmodel';
-import { TYPES, type CarType } from './game/carspec';
+import { Dials, RIDE } from './game/carmodel';
+import { CARS, type CarType } from './game/carspec';
+import { Pace } from './game/pace';
+import { Parked } from './game/parked';
 import { Figure } from './game/figure';
 import { sit } from './game/gait';
 import { Skids, Smoke } from './game/tyres';
@@ -24,9 +27,9 @@ import { Dissolve, Tour, type View } from './ui/tour';
 import { distanceTo, Minimap, streetAt } from './ui/minimap';
 
 const QUALITY = {
-  bassa: { ratio: 0.8, shadow: 1024, ground: 40, windows: 45, farWindows: 420, trees: [22, 110] },
-  media: { ratio: 1.25, shadow: 2048, ground: 90, windows: 80, farWindows: 800, trees: [45, 190] },
-  alta: { ratio: 2, shadow: 4096, ground: 180, windows: 140, farWindows: 2000, trees: [80, 320] },
+  bassa: { ratio: 0.8, shadow: 1024, ground: 40, windows: 45, farWindows: 420, trees: [22, 110], parked: 130 },
+  media: { ratio: 1.25, shadow: 2048, ground: 90, windows: 80, farWindows: 800, trees: [45, 190], parked: 220 },
+  alta: { ratio: 2, shadow: 4096, ground: 180, windows: 140, farWindows: 2000, trees: [80, 320], parked: 360 },
 } as const;
 
 /** Partenza: Piazza Stazione, davanti alla facciata. */
@@ -34,9 +37,11 @@ const START = { x: 233, z: -314, yaw: 0, hour: 10.5 };
 
 /** Distanza fissa della telecamera in terza persona dall'auto, in metri. */
 const CAR_DISTANCE = 7;
+/** Da quanto lontano si sale in auto. */
+const REACH = 3.6;
 
 async function main() {
-  const canvas = document.querySelector<HTMLCanvasElement>('#view')!, hud = new Hud(), menu = new Menu(), veil = new Dissolve(canvas), tour = new Tour(), sound = new Sound();
+  const canvas = document.querySelector<HTMLCanvasElement>('#view')!, hud = new Hud(), menu = new Menu(), pace = new Pace(), veil = new Dissolve(canvas), tour = new Tour(), sound = new Sound();
   let q = QUALITY[menu.settings.quality], still = 0; // fotogrammi ancora da disegnare in pausa
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
   renderer.shadowMap.enabled = true;
@@ -45,7 +50,7 @@ async function main() {
   renderer.toneMappingExposure = 0.8;
   setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.12, 30000);
-  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); still = 3; };
+  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio) * pace.scale); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); still = 3; };
   addEventListener('resize', resize);
   resize();
 
@@ -57,35 +62,42 @@ async function main() {
   const terrain = new Terrain(meta, detail);
   await step(terrain.load());
   const buildings = new Buildings(meta, detail, terrain.overviewTexture);
-  await step(buildings.load(), 0.2);
-  const far = await step(buildings.loadFar());
-  const trees = new Trees();
-  await step(trees.load());
-  const props = new Props(ph);
-  props.build(propsData, map);
-  await step(props.markings());
+  const trees = new Trees(), props = new Props(ph, detail), streets = new Streets(meta, terrain.heights, detail, ph);
+  // letture e decodifiche partono insieme: mentre una aspetta il disco, le altre lavorano
+  const loads = [buildings.load(), buildings.loadFar(), trees.load(), streets.load()] as const;
+  for (const l of loads) l.catch(() => undefined); // l'errore arriva comunque all'attesa qui sotto
+  await step(loads[0], 0.2);
+  const far = await step(loads[1]);
+  await step(loads[2]); await step(loads[3]);
+  props.build(propsData, map, (x, z) => streets.lift(x, z));
   const station = await step(new Station(detail, ph), 0.04);
   props.lamps.push(...station.lamps);
   const water = makeWater(map.lakeY, detail);
   const sky = new Sky(renderer, scene, q.shadow);
-  scene.add(terrain.group, buildings.group, far, trees.group, props.group, station.group, water.mesh);
+  Object.entries({ terreno: terrain.group, strade: streets.group, edifici: buildings.group, sfondo: far, alberi: trees.group, arredo: props.group, stazione: station.group, lago: water.mesh }).forEach(([n, o]) => { o.name = n; });
+  scene.add(terrain.group, streets.group, buildings.group, far, trees.group, props.group, station.group, water.mesh);
   for (const m of far.children as THREE.Mesh[]) if (m.name === 'near' || m.name === 'horizon') { const c = new THREE.Mesh(m.geometry, m.material); c.position.copy(m.position); c.scale.copy(m.scale); sky.addToReflections(c); }
 
   terrain.heights.all().forEach((t) => ph.heightfield(t));
-  buildings.solids.forEach((s) => ph.mesh(s));
-  for (const t of trees.list) ph.cylinder(t.x, t.y - 0.5, t.z, t.kind === 4 ? 0.3 : Math.min(0.5, Math.max(0.14, t.r * 0.05)), t.kind === 4 ? t.h + 0.5 : 4);
+  buildings.solids.splice(0).forEach((s) => ph.mesh(s));
+  for (const g of [streets.group, buildings.group, far, station.group]) release(g);
+  canvas.addEventListener('webglcontextrestored', () => location.reload()); // le maglie liberate si possono solo ricaricare
+  for (const t of trees.list) ph.cylinder(t.x, t.y - 0.5, t.z, t.kind === 4 || t.kind === 7 ? 0.3 : Math.min(0.5, Math.max(0.14, t.r * 0.05)), t.kind === 4 || t.kind === 7 ? t.h + 0.5 : 4);
   const { area: a, origin: o } = meta, W = a.eMin - o.e + 1, E = a.eMax - o.e - 1, N = -(a.nMax - o.n) + 1, S = -(a.nMin - o.n) - 1;
   ph.wall([W, N], [E, N], -20, 260, 1); ph.wall([W, S], [E, S], -20, 260, 1); ph.wall([W, N], [W, S], -20, 260, 1); ph.wall([E, N], [E, S], -20, 260, 1);
 
-  const height = (x: number, z: number) => terrain.heights.at(x, z) ?? 0;
+  const height = (x: number, z: number) => streets.floor(x, z);
+  const gaze = new THREE.Vector3(), rest = new THREE.Vector3();
   const slope = (x: number, z: number) => new THREE.Vector3(height(x - 1, z) - height(x + 1, z), 2, height(x, z - 1) - height(x, z + 1)).normalize();
   const player = new Player(ph);
   scene.add(player.model.g);
-  // una berlina, una supercar e un SUV pronti accanto alla partenza, le altre auto nei parcheggi OSM
-  const spots: [number, number, number, CarType][] = [[191, -307, 0.35 + Math.PI, 'berlina'], [209.8, -307.2, 1.85, 'supercar'], [219.4, -313.2, 1.85, 'suv'],
-    ...propsData.cars.map(([x, , z, yaw], i) => [x, z, yaw, (['suv', 'berlina', 'berlina', 'suv', 'supercar'] as const)[i % 5]] as [number, number, number, CarType])];
-  const cars = spots.map(([x, z, yaw, type], i) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), i < TYPES.length ? 0 : i, type); scene.add(c.group); return c; });
-  const driver = new Figure(), skids = new Skids(), smoke = new Smoke();
+  // una berlina, una supercar e un SUV pronti accanto alla partenza; le altre stanno negli stalli e nei parcheggi OSM
+  const spots: [number, number, number, CarType][] = [[191, -307, 0.35 + Math.PI, 'berlina'], [209.8, -307.2, 1.85, 'supercar'], [219.4, -313.2, 1.85, 'suv']];
+  const cars = spots.map(([x, z, yaw, type]) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); return c; });
+  const lots = propsData.cars.filter(([x, , z]) => propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
+  const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
+  parked.group.name = 'sosta'; scene.add(parked.group);
+  const dials = new Dials(), driver = new Figure(), skids = new Skids(), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
   const headlight = new THREE.SpotLight(0xfff0d0, 0, 70, 0.52, 0.55, 1.3);
@@ -94,10 +106,11 @@ async function main() {
   ph.world.step();
 
   const minimap = new Minimap(meta, map, propsData, prints), input = new Input(canvas);
-  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100;
+  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null, reach = 180, pivot: number | null = null;
   const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
   const apply = (s: Settings) => {
+    if (q !== QUALITY[s.quality]) pace.reset();
     q = QUALITY[s.quality]; input.sensitivity = s.sensitivity; sound.setVolume(s.volume); tour.calm = s.calm;
     sky.setShadow(q.shadow); resize(); trees.update(focus, q.trees[0], q.trees[1], true);
   };
@@ -118,7 +131,9 @@ async function main() {
   /** Torna all'apertura: la prossima partita ricomincia dalla stazione. */
   const goHome = () => {
     dissolve(0.4);
-    car = null; driver.g.visible = false; skids.clear(); first = false; pitch = 0.12; hour = START.hour; opening = true; canvas.classList.remove('sfocato');
+    car = null; dials.mount(null); driver.g.visible = false; skids.clear(); first = false; pitch = 0.12; hour = START.hour; opening = true; canvas.classList.remove('sfocato');
+    driver.g.removeFromParent(); dials.mesh.removeFromParent();
+    cars.splice(spots.length).forEach((c) => c.remove()); parked.fill();
     cars.forEach((c, i) => { const [x, z, yaw] = spots[i]; if (c.active || Math.hypot(c.position.x - x, c.position.z - z) > 0.5) { c.start(); c.upright(x, height(x, z), z, yaw); } });
     player.setActive(true); player.place(START.x, height(START.x, START.z) + 0.1, START.z, START.yaw); trees.reveal(null);
     tour.restart(); view.override = tour.frame(0); menu.home(hour);
@@ -132,9 +147,16 @@ async function main() {
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing && !navigator.webdriver) setPlaying(false); });
 
   const enter = () => {
-    const near = cars.map((c) => [c.position.distanceTo(player.pos), c] as const).sort((x, y) => x[0] - y[0])[0];
-    if (!near || near[0] > 3.6) return;
-    car = near[1]; car.start(); car.model.driver.add(driver.g); player.setActive(false); sound.door();
+    let near = cars.map((c) => [c.position.distanceTo(player.pos), c] as const).sort((x, y) => x[0] - y[0])[0];
+    if (!near || near[0] > REACH) {
+      // un'auto in sosta diventa vera quando ci si sale
+      const s = parked.near(player.pos, REACH);
+      if (!s) return;
+      parked.take(s);
+      const c = new Car(ph, s.x, s.y, s.z, s.yaw, slope(s.x, s.z), CARS[s.type].colors.indexOf(s.color) + CARS[s.type].colors.length * cars.length, s.type);
+      scene.add(c.group); cars.push(c); near = [0, c];
+    }
+    car = near[1]; heading = null; dials.mount(car.model); if (first) { player.yaw = car.yaw; pitch = car.spec.gaze; } car.start(); car.model.driver.add(driver.g); player.setActive(false); sound.door();
   };
   const leave = () => {
     if (!car) return;
@@ -147,7 +169,7 @@ async function main() {
       const y = p.y + 1.2 - down;
       const l = Math.hypot(x - p.x, z - p.z), open = ph.ray({ x: p.x, y: p.y + 0.3, z: p.z }, { x: (x - p.x) / l, y: 0, z: (z - p.z) / l }, l, car.body) === null;
       if (!open || !ph.free(x, y + 0.08, z)) continue;
-      player.setActive(true); player.place(x, y + 0.05, z); car = null; driver.g.visible = false; sound.door(); return;
+      player.setActive(true); player.place(x, y + 0.05, z); car = null; dials.mount(null); driver.g.visible = false; sound.door(); return;
     }
     hud.note('Non c’è spazio per scendere qui');
   };
@@ -164,7 +186,7 @@ async function main() {
       return;
     }
     if (act.map) { showMap = !showMap; hud.map(showMap); }
-    if (act.view) first = !first;
+    if (act.view) { first = !first; if (first && car) { player.yaw = car.yaw; pitch = car.spec.gaze; } }
     if (act.time) hour = (hour + 1) % 24;
     if (act.use) { if (car) leave(); else enter(); }
     if (act.reset && car) {
@@ -187,21 +209,36 @@ async function main() {
       if (car && car.position.y < height(car.position.x, car.position.z) - 6) car.upright(car.position.x, height(car.position.x, car.position.z), car.position.z, car.yaw);
       if (!car && player.pos.y < height(player.pos.x, player.pos.z) - 6) player.place(player.pos.x, height(player.pos.x, player.pos.z) + 0.2, player.pos.z);
     }
+    // la minimappa si allarga con la velocita', per vedere in tempo il prossimo incrocio
+    reach += ((car ? 190 + Math.min(150, Math.abs(car.speed) * 6) : 150) - reach) * (1 - Math.exp(-dt * 1.2));
     const alpha = acc / Physics.STEP, night = sky.night;
     for (const c of cars) if (c.active) c.render(alpha, c === car && night > 0.25, c === car && act.brake > 0 && c.speed > 0.3, c === car);
     if (car) { driver.g.visible = !first; if (!first) sit(driver, car.steer, car.spec.cabin.y < 0.2 ? 1 : 0); }
     smoke.update(dt, renderer.domElement.height, 1 - night * 0.8);
     if (car) focus.copy(car.group.position); else player.render(alpha, focus);
 
+    // dentro l'abitacolo la testa gira con l'auto: si guarda sempre dal parabrezza, il mouse sposta lo sguardo
+    if (car) {
+      const f = dir.set(0, 0, -1).applyQuaternion(car.group.quaternion), now = Math.atan2(-f.x, -f.z);
+      if (first && heading !== null) player.yaw += Math.atan2(Math.sin(now - heading), Math.cos(now - heading));
+      heading = now;
+      if (first) dials.update(Math.round(Math.abs(car.speed) * 3.6), car.speed < -0.5 ? 'R' : 'D', car.revs);
+    }
+    if (!car || first) pivot = null;
     const yw = player.yaw, head = car ? 1.05 : 1.62;
     dir.set(-Math.sin(yw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yw) * Math.cos(pitch));
     at.copy(focus); at.y += head;
     if (first) {
       if (car) eye.set(...car.spec.eye).setY(car.spec.eye[1] - RIDE).applyQuaternion(car.group.quaternion).add(car.group.position); else eye.copy(at);
+      if (car) { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(car.group.quaternion); dir.y += f.y * 0.8; dir.normalize(); } // in salita lo sguardo sale con l'auto
       at.copy(eye).add(dir);
     } else {
       const want = car ? CAR_DISTANCE : 3.6;
-      if (car) at.y += 0.25; else at.addScaledVector(new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)), 0.38);
+      if (car) {
+        // il punto inquadrato segue la quota dell'auto con dolcezza: sospensioni e cordoli non fanno tremare l'immagine
+        const y = at.y + 0.25;
+        pivot = pivot === null || Math.abs(pivot - y) > 0.5 ? y : pivot + (y - pivot) * (1 - Math.exp(-dt * 11)); at.y = pivot;
+      } else at.addScaledVector(new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)), 0.38);
       const back = dir.clone().negate();
       let room: number;
       if (car) {
@@ -212,6 +249,7 @@ async function main() {
       camDist = free < camDist ? free : camDist + (free - camDist) * (1 - Math.exp(-dt * 5));
       eye.copy(at).addScaledVector(back, camDist);
     }
+    (car ? driver : player.model).detail(eye.distanceTo(focus) - (car ? 0 : 0.8));
     trees.reveal(car ? eye : null, first ? eye : at);
     player.model.g.visible = !car && !first;
     if (car) { headlight.intensity = 260 * night; headlight.position.set(0, 0.35, -2.1).applyQuaternion(car.group.quaternion).add(car.group.position); headlight.target.position.set(0, -0.6, -14).applyQuaternion(car.group.quaternion).add(car.group.position); } else headlight.intensity = 0;
@@ -220,8 +258,8 @@ async function main() {
     if (streetTimer < 0) { streetTimer = 0.4; street = streetAt(minimap.roads, focus.x, focus.z); shore = Math.min(...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
     if (edge < 0 && (focus.x < W + 3 || focus.x > E - 3 || focus.z < N + 3 || focus.z > S - 3)) { hud.note('Qui finisce la zona della prima versione'); edge = 6; }
     hud.text('street', street); hud.text('clock', `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`);
-    const close = !car && cars.some((c) => c.position.distanceTo(player.pos) < 3.6);
-    hud.text('hint', close ? (input.padActive ? 'Y: sali in auto' : 'E: sali in auto') : ''); hud.dash(car ? car.speed * 3.6 : null, !!car && car.speed < -0.5);
+    const close = !car && (cars.some((c) => c.position.distanceTo(player.pos) < REACH) || !!parked.near(player.pos, REACH));
+    hud.text('hint', close ? (input.padActive ? 'Y: sali in auto' : 'E: sali in auto') : ''); hud.dash(car && { kmh: car.speed * 3.6, max: Math.ceil(car.spec.vmax * 3.6 / 20) * 20, revs: car.revs, gear: car.gear });
     sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: car.skid } : null, horn: act.horn, shore, night });
   };
 
@@ -232,13 +270,13 @@ async function main() {
     const c = view.override ? view.override.eye : focus;
     const lens = view.override?.fov ?? 62;
     if (camera.fov !== lens) { camera.fov = lens; camera.updateProjectionMatrix(); }
-    sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, elapsed);
-    terrain.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed;
+    sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
+    terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked);
     buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
-    props.update(c, sky.night); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed;
+    props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
-    if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, 220, dots);
+    if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, reach, dots, false, player.yaw);
     if (showMap) minimap.draw(hud.big, focus.x, focus.z, y, 0, dots, true);
   };
 
@@ -249,7 +287,8 @@ async function main() {
   if (navigator.userAgent.includes('Electron')) sound.start(); else for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => sound.start(), { once: true });
 
   const auto = !new URLSearchParams(location.search).has('manuale');
-  const loop = (now: number) => { const dt = Math.min(0.1, (now - last) / 1000); last = now; update(dt);
+  const loop = (now: number) => { const real = (now - last) / 1000, dt = Math.min(0.1, real); last = now; update(dt);
+    if (playing && pace.frame(real)) resize();
     // in pausa la scena e' ferma: si ridisegna solo se cambia qualcosa
     if (playing || opening || still > 0 || terrain.pending) { if (terrain.pending) still = 2; else still--; draw(playing || opening ? dt : 0); }
     if (opening && tour.due && !veil.busy) { veil.start(() => terrain.pending, menu.settings.calm ? 0.01 : 1.8); tour.next(); }
@@ -258,7 +297,7 @@ async function main() {
 
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
-    THREE, renderer, scene, camera, player, cars, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
+    THREE, renderer, scene, camera, player, cars, parked, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
     skids, get car() { return car; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },

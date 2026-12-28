@@ -27,6 +27,7 @@ export class Station {
   private readonly lit: THREE.MeshStandardMaterial[] = [];
   private readonly solid: THREE.Material;
   private hands: THREE.InstancedMesh[] = [];
+  private readonly small: THREE.InstancedMesh[] = [];
   private minute = -1;
 
   constructor(d: Detail, private readonly ph: Physics) {
@@ -506,8 +507,12 @@ export class Station {
     sleepers.forEach((list, i) => {
       const s = new Kit(); s.box(0.25, 0.2, 2.5, 0, -0.085, 0, i ? 0x9c988f : 0x4b382b);
       for (const z of [-0.7535, 0.7535]) { s.box(0.18, 0.025, 0.34, 0, 0.02, z, 0x4f382d); for (const d of [-0.12, 0.12]) s.box(0.06, 0.05, 0.05, 0, 0.045, z + d, 0x39302b); }
-      const m = new THREE.InstancedMesh(merge(s.soft), this.solid, list.length);
-      list.forEach((q, j) => m.setMatrixAt(j, q)); m.receiveShadow = true; m.computeBoundingSphere(); this.group.add(m);
+      const shape = merge(s.soft), runs = new Map<number, THREE.Matrix4[]>();
+      for (const q of list) { const c = Math.floor(q.elements[12] / 80); runs.set(c, [...runs.get(c) ?? [], q]); }
+      for (const run of runs.values()) {
+      const m = new THREE.InstancedMesh(shape, this.solid, run.length);
+      run.forEach((q, j) => m.setMatrixAt(j, q)); m.receiveShadow = true; m.computeBoundingSphere(); this.group.add(m); this.small.push(m);
+      }
     });
     // paraurti
     for (const t of TRACKS) {
@@ -599,6 +604,9 @@ export class Station {
     const hand = (w: number, l: number, z: number) => new THREE.BoxGeometry(w, l, 0.01).translate(0, l * 0.36, z), black = new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.6 });
     this.hands = [hand(0.07, 0.36, 0), hand(0.05, 0.5, 0.012)].map((g) => { const m = new THREE.InstancedMesh(g, black, this.clocks.length); m.frustumCulled = false; this.group.add(m); return m; });
   }
+
+  /** I pezzi piccoli ripetuti (traverse, attacchi) si vedono solo da vicino. */
+  cull(p: THREE.Vector3) { for (const m of this.small) m.visible = p.distanceTo(m.boundingSphere!.center) < m.boundingSphere!.radius * 0.75 + 150; }
 
   update(hour: number, night: number) {
     this.night.value = night;

@@ -85,9 +85,13 @@ export function glassMaterial(night: { value: number }, clear: boolean) {
   const m = new THREE.MeshStandardMaterial({ color: clear ? 0x9fb4b8 : 0x1b262d, roughness: 0.07, metalness: clear ? 0 : 0.25, side: THREE.DoubleSide, transparent: clear, opacity: clear ? 0.2 : 1, depthWrite: !clear });
   m.onBeforeCompile = (s) => {
     s.uniforms.uNight = night;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; varying float vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit=aCol.a;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLit; uniform float uNight;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=vLit*uNight*vec3(1.,.74,.44)*1.4;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; varying float vLit; varying vec3 vIn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit=aCol.a; vIn=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLit; varying vec3 vIn; uniform float uNight;')
+      .replace('#include <emissivemap_fragment>', `
+        // il locale dietro il vetro: soffitto chiaro, ripiani e merce appena accennati; di giorno si intravede
+        vec3 look=normalize(vIn-cameraPosition)*1.6; vec2 q=vec2(vIn.x+vIn.z+look.x+look.z,vIn.y+look.y), c=floor(q/vec2(.46,.72)), f=fract(q/vec2(.46,.72));
+        float h=fract(sin(dot(c,vec2(12.9898,78.233)))*43758.5453), soft=clamp(fwidth(q.x)*3.+fwidth(q.y)*3.,0.,1.), shelf=mix(mix(.55,1.,step(.06,f.y))*(.6+.45*step(f.y,.35+.5*h)*(.5+h)),.62,soft);
+        totalEmissiveRadiance+=vLit*(.07+uNight)*vec3(1.,.76,.48)*.95*shelf;`);
   };
   return m;
 }

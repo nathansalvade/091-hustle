@@ -12,18 +12,13 @@ from scipy import ndimage as ndi
 
 import osm
 from common import AREA, CACHE, CFG, OE, OH, ON, OUT, TILE, dtm, mosaic, tiles
+from streets import BOX, CARS, STONE, TLM_WIDTH, Streets, lines_of, num, parts, road_list
 
 LAKE = 193.396  # quota del lago in swissALTI3D, LN02
 R = 0.25
 W, H = int((AREA["eMax"] - AREA["eMin"]) / R), int((AREA["nMax"] - AREA["nMin"]) / R)
 TF = from_origin(AREA["eMin"], AREA["nMax"], R, R)
-BOX = shapely.box(AREA["eMin"], AREA["nMin"], AREA["eMax"], AREA["nMax"])
-WIDTH = {"trunk": 8, "trunk_link": 5, "primary": 7, "secondary": 6.5, "tertiary": 6, "residential": 5.5, "unclassified": 5,
-         "living_street": 5, "service": 3.6, "pedestrian": 4, "footway": 2, "cycleway": 2.4, "steps": 2.2, "path": 1.5,
-         "track": 2.5}
-CARS = {"trunk", "trunk_link", "primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "service"}
-STONE = {"sett", "unhewn_cobblestone", "cobblestone", "paving_stones", "pebblestone", "stone"}
-TLM_WIDTH = {8: 10, 20: 8, 9: 6, 21: 5, 10: 4, 11: 3}
+SPREAD = 2.0  # metri coperti dalle distanze scritte nelle maschere
 
 
 def burn(geoms, value=1, touched=False):
@@ -31,43 +26,6 @@ def burn(geoms, value=1, touched=False):
     if not geoms:
         return np.zeros((H, W), np.uint8)
     return rasterize([(g, value) for g in geoms], (H, W), transform=TF, all_touched=touched, dtype="uint8")
-
-
-def num(v, default):
-    try:
-        return float(str(v).split()[0].replace("m", ""))
-    except (ValueError, IndexError):
-        return default
-
-
-def road_list():
-    """Strade OSM; la larghezza viene da OSM, dalle corsie o dalla classe swissTLM3D piu' vicina."""
-    tlm = pickle.load(open(CACHE / "tlm.pkl", "rb"))["TLM_STRASSE"]
-    lines = [g for g, r in tlm if r["OBJEKTART"] in TLM_WIDTH]
-    widths = [TLM_WIDTH[r["OBJEKTART"]] for g, r in tlm if r["OBJEKTART"] in TLM_WIDTH]
-    tree = shapely.STRtree(lines)
-    out = []
-    for p, g in osm.load()[1]:
-        h = g.get("highway")
-        if h not in WIDTH or g.get("area") == "yes":
-            continue
-        line = shapely.LineString(p)
-        if not line.intersects(BOX):
-            continue
-        under = g.get("tunnel") == "yes" or num(g.get("layer"), 0) < 0
-        w = WIDTH[h]
-        if h in CARS:
-            k = tree.nearest(line.interpolate(0.5, normalized=True))
-            if lines[k].distance(line.interpolate(0.5, normalized=True)) < 4:
-                w = widths[k]
-            if g.get("oneway") == "yes" and h not in ("primary", "trunk"):
-                w = min(w, 4.5)
-            if "lanes" in g:
-                w = max(w, num(g["lanes"], 1) * 3.1)
-        w = num(g.get("width"), w)
-        out.append({"p": p, "line": line, "w": w, "kind": h, "name": g.get("name", ""), "oneway": g.get("oneway", ""),
-                    "under": under, "surface": g.get("surface", ""), "tags": g})
-    return out
 
 
 def lake_mask(d):
@@ -108,58 +66,136 @@ def terrain():
             sub = a[r0:r1, c0:c1]
             sub[near] = np.maximum(sub[near], z[near])
             n_b += 1
-    d.a = a
-    np.save(CACHE / "ground.npy", a)
+    d.a = level(a, d)
+    np.save(CACHE / "ground.npy", d.a)
     return d, lake, n_b
 
 
-def markings(roads, height):
-    """Strisce di mezzeria (bianche) e passaggi pedonali (gialli, come in Svizzera)."""
-    quads = []
+def level(a, d):
+    """Toglie i dossi che swissALTI3D lascia al piede delle case (rampe, terrapieni e resti dei volumi rimossi) dove attorno e' piano.
 
-    def quad(c, u, half_l, half_w, col):
-        v = np.array([-u[1], u[0]])
-        k = max(1, int(np.ceil(half_l * 2 / 1.0)))
-        for i in range(k):
-            a0, a1 = -half_l + 2 * half_l * i / k, -half_l + 2 * half_l * (i + 1) / k
-            quads.append(([c + u * a0 - v * half_w, c + u * a1 - v * half_w, c + u * a1 + v * half_w, c + u * a0 + v * half_w], col))
+    La quota attesa viene dal suolo libero oltre 5 m dai muri; nei vicoli in pendenza e sulle scarpate non cambia nulla.
+    """
+    foot = np.zeros(a.shape, bool)
+    pad = int((AREA["eMin"] - d.e0) / d.res)
+    f = np.load(CACHE / "roofz.npy") > 0
+    foot[pad:-pad, pad:-pad] = f[::2, ::2] | f[1::2, 1::2]
+    away = ndi.distance_transform_edt(~foot) * d.res
+    free = ((away > 5) | (~foot & (away > 3) & (ndi.maximum_filter(away, 21) < 5))).astype(np.float32)
+    w = ndi.gaussian_filter(free, 12)
+    want = ndi.gaussian_filter(a * free, 12) / np.maximum(w, 1e-6)
+    flat = np.hypot(*np.gradient(ndi.gaussian_filter(want, 6), d.res)) < 0.05
+    flat = ndi.gaussian_filter((flat & (w > 0.02)).astype(np.float32), 6)
+    over = a - want
+    # sopra 1,4 m e' un terrapieno vero (terrazza, sagrato): resta com'e'
+    k = flat * np.clip((7 - away) / 3, 0, 1) * np.clip((1.4 - over) / 0.3, 0, 1) * (over > 0)
+    return (a - np.maximum(over - 0.05, 0) * k).astype(np.float32)
 
-    car = [r for r in roads if r["kind"] in CARS and not r["under"]]
-    cross = [(p, g) for p, g in osm.load()[0] if g.get("highway") == "crossing" and BOX.contains(shapely.Point(p))
-             and g.get("crossing") != "unmarked" and g.get("crossing:markings") != "no"]
-    cp = shapely.MultiPoint([p for p, _ in cross]).buffer(5)
-    for r in car:
-        two = r["oneway"] not in ("yes", "-1") and r["w"] >= 5.5 and r["kind"] in ("primary", "secondary", "tertiary", "residential", "trunk")
-        if not two or r["tags"].get("lane_markings") == "no":
-            continue
-        L = r["line"].length
-        s = 4.0
-        while s < L - 4:
-            a, b = np.array(r["line"].interpolate(s - 1).coords[0]), np.array(r["line"].interpolate(s + 1).coords[0])
-            c = (a + b) / 2
-            if not cp.contains(shapely.Point(c)):
-                quad(c, (b - a) / max(np.hypot(*(b - a)), 1e-6), 1.5, 0.07, 0)
-            s += 6
-    tree = shapely.STRtree([r["line"] for r in car])
-    for p, _ in cross:
-        k = tree.nearest(shapely.Point(p))
-        r = car[k]
-        if r["line"].distance(shapely.Point(p)) > 1.5 or r["kind"] == "service":
-            continue
-        s = r["line"].project(shapely.Point(p))
-        a, b = np.array(r["line"].interpolate(max(0, s - 1)).coords[0]), np.array(r["line"].interpolate(s + 1).coords[0])
-        if np.hypot(*(b - a)) < 0.1:
-            continue
-        u = (b - a) / np.hypot(*(b - a))
-        v = np.array([-u[1], u[0]])
-        n = int(r["w"] / 1.0)
-        for i in range(n):
-            quad(np.array(p) + v * (i - (n - 1) / 2) * 1.0, u, 1.6, 0.25, 1)
-    pos = np.array([q for q, _ in quads])
-    y = height(pos[..., 0], pos[..., 1])
-    loc = np.stack([pos[..., 0] - OE, y - OH + 0.025, -(pos[..., 1] - ON)], -1).astype(np.float32)
-    col = np.array([c for _, c in quads], np.uint8)
-    return loc, col
+
+def heights(d):
+    """Nodi ogni metro con un bordo di 1 m per le normali; centimetri sopra OH-20."""
+    for ix, iz, e, n in tiles():
+        E, N = np.meshgrid(e + np.arange(-1, TILE + 2), n + TILE - np.arange(-1, TILE + 2))
+        np.round((d(E, N) - OH + 20) * 100).astype("<u2").tofile(OUT / "ground" / f"{ix}_{iz}.bin")
+
+
+def distance(geom, e0, n1, size, res=0.25, fine=4):
+    """Distanza con segno dal bordo di un poligono (positiva dentro), da 0 a 255: a 0,25 m resta precisa al centimetro."""
+    pad = int(SPREAD / res) + 2
+    k = (size + pad * 2) * fine
+    tf = from_origin(e0 - pad * res, n1 + pad * res, res / fine, res / fine)
+    clip = geom.intersection(shapely.box(e0 - pad * res - 1, n1 - (size + pad) * res - 1, e0 + (size + pad) * res + 1, n1 + pad * res + 1))
+    if clip.is_empty:
+        return np.zeros((size, size), np.uint8)
+    m = rasterize([(clip, 1)], (k, k), transform=tf, dtype="uint8").astype(bool)
+    if m.all():
+        return np.full((size, size), 255, np.uint8)
+    d = ndi.distance_transform_edt(m) - ndi.distance_transform_edt(~m)
+    d -= 0.5 * np.sign(d)
+    d = d.reshape(size + pad * 2, fine, size + pad * 2, fine).mean((1, 3))[pad:-pad, pad:-pad] * res / fine
+    return np.clip(np.round(127.5 + d / SPREAD * 127.5), 0, 255).astype(np.uint8)
+
+
+def vector(mask, smooth=1.0, area=6.0):
+    """Poligoni morbidi da una maschera a 0,25 m."""
+    k = ndi.gaussian_filter(mask.astype(np.float32), smooth * 2) > 0.5
+    p = [shapely.geometry.shape(s) for s, v in shapes(k.astype(np.uint8), mask=k, transform=TF) if v == 1]
+    return shapely.union_all([q.simplify(0.35).buffer(0.8, quad_segs=3).buffer(-0.8, quad_segs=3) for q in p if q.area > area])
+
+
+def sidewalks(st):
+    """Marciapiedi tagliati sulla stessa maglia da 1 m del terreno, piu' i bordi: il gioco li posa sulle sue quote."""
+    (OUT / "walks").mkdir(parents=True, exist_ok=True)
+    walk = st.walk
+    shapely.prepare(walk)
+    edge_all = shapely.segmentize(shapely.union_all(lines_of(walk.boundary)), 1.0)
+    near_bld = st.bld.buffer(0.15)
+    shapely.prepare(near_bld)
+    tot = 0
+    for ix, iz, e, n in tiles():
+        c, r = np.meshgrid(np.arange(TILE), np.arange(TILE))
+        x0, y1 = e + c.ravel(), n + TILE - r.ravel()
+        cells = shapely.box(x0, y1 - 1, x0 + 1, y1)
+        hit = shapely.intersects(walk, cells)
+        x0, y1 = x0[hit], y1[hit]
+        verts, idx = {}, []
+
+        def vid(p):
+            k = (int(round((p[0] - e) * 100)), int(round((n + TILE - p[1]) * 100)))
+            return verts.setdefault(k, len(verts))
+
+        # due triangoli per cella, con la stessa diagonale della maglia del gioco
+        for tri in (((0, 0), (0, -1), (1, 0)), ((1, 0), (0, -1), (1, -1))):
+            t = np.stack([np.column_stack([x0 + a, y1 + b]) for a, b in tri], 1)
+            if not len(t):
+                continue
+            q = shapely.polygons(t)
+            full = shapely.contains(walk, q)
+            for k in np.flatnonzero(full):
+                idx.append([vid(v) for v in t[k]])
+            for g in shapely.intersection(walk, q[~full]):
+                for part in parts(g, 1e-3):
+                    ring = np.asarray(part.exterior.coords)[:-1]
+                    if len(part.interiors) or shapely.convex_hull(part).area > part.area + 1e-3:
+                        tris = [np.asarray(w.exterior.coords)[:3] for w in shapely.constrained_delaunay_triangles(part).geoms]
+                    else:
+                        tris = [ring[[0, i, i + 1]] for i in range(1, len(ring) - 1)]
+                    for w in tris:
+                        a = np.cross(np.append(w[1] - w[0], 0), np.append(w[2] - w[0], 0))[2]
+                        if abs(a) > 1e-4:
+                            idx.append([vid(v) for v in (w if a > 0 else w[::-1])])
+        k = np.array(list(verts) or np.zeros((0, 2)), np.uint16).reshape(-1, 2)
+        lift = np.round(st.lift(np.column_stack([e + k[:, 0] / 100, n + TILE - k[:, 1] / 100])) * 1000).astype(np.uint8) if len(k) else np.zeros(0, np.uint8)
+        # bordi: a sinistra di ogni tratto c'e' il marciapiede
+        seg = []
+        for l in lines_of(edge_all.intersection(shapely.box(e, n, e + TILE, n + TILE))):
+            p = np.asarray(l.coords)
+            for a, b in zip(p[:-1], p[1:]):
+                L = np.hypot(*(b - a))
+                if L < 0.03:
+                    continue
+                m, v = (a + b) / 2, np.array([-(b - a)[1], (b - a)[0]]) / L
+                if not walk.contains(shapely.Point(m + v * 0.05)):
+                    a, b, v = b, a, -v
+                pt = shapely.Point(m - v * 0.08)
+                if near_bld.contains(pt):
+                    continue
+                seg.append((*a, *b, 1 if st.kerb_near.contains(pt) else 0))
+        s = np.array(seg).reshape(-1, 5)
+        ends = np.column_stack([(s[:, 0] - e), (n + TILE - s[:, 1]), (s[:, 2] - e), (n + TILE - s[:, 3])]) * 100
+        ls = [np.round(st.lift(s[:, i:i + 2]) * 1000).astype(np.uint8) if len(s) else np.zeros(0, np.uint8) for i in (0, 2)]
+        i32 = np.array(idx, np.uint32).reshape(-1)
+        with open(OUT / "walks" / f"{ix}_{iz}.bin", "wb") as f:
+            np.array([len(k), len(i32), len(s)], "<u4").tofile(f)
+            i32.astype("<u4").tofile(f)
+            k.astype("<u2").tofile(f)
+            np.clip(np.round(ends), 0, TILE * 100).astype("<u2").tofile(f)
+            lift.tofile(f)
+            ls[0].tofile(f)
+            ls[1].tofile(f)
+            s[:, 4].astype(np.uint8).tofile(f)
+        tot += len(i32) // 3
+    print("marciapiedi:", round(walk.area), "m2,", tot, "triangoli")
 
 
 def main():
@@ -168,99 +204,82 @@ def main():
     pts, ways = osm.load()
     roads = road_list()
     foot = np.load(CACHE / "roofz.npy") > 0  # impronte degli edifici
-
-    surf = lambda f: [r["line"].buffer(r["w"] / 2, cap_style="flat" if r["kind"] in CARS else "round") for r in roads if not r["under"] and f(r)]
-    poly = lambda f: [osm.polygon(p) for p, g in ways if f(g)]
-    carriage = burn(surf(lambda r: r["kind"] in CARS and r["surface"] not in STONE)) > 0
-    # raccordi arrotondati agli incroci
-    carriage = ndi.binary_closing(np.pad(carriage, 12), ndi.generate_binary_structure(2, 1), iterations=8)[12:-12, 12:-12]
-    kerbed = burn(surf(lambda r: r["kind"] in CARS - {"service", "living_street"} and r["surface"] not in STONE)) > 0
-    parking = burn(poly(lambda g: g.get("amenity") == "parking" and g.get("parking", "surface") in ("surface", "street_side", "lane"))) > 0
-    stone = burn(surf(lambda r: r["surface"] in STONE or (r["kind"] in ("pedestrian", "living_street") and not r["surface"]))
-                 + poly(lambda g: g.get("highway") == "pedestrian" and g.get("surface", "sett") in STONE)) > 0
-    paved = burn(poly(lambda g: g.get("highway") in ("pedestrian", "footway") or g.get("place") == "square")
-                 + surf(lambda r: r["kind"] in ("footway", "cycleway", "steps", "pedestrian"))) > 0
-    rail = burn([shapely.LineString(p).buffer(1.6) for p, g in ways
-                 if g.get("railway") in ("rail", "funicular") and g.get("tunnel") != "yes" and num(g.get("layer"), 0) >= 0]) > 0
-    lawn = burn(poly(lambda g: g.get("landuse") in ("grass", "meadow", "flowerbed", "village_green", "forest", "vineyard", "orchard")
-                     or g.get("leisure") == "garden" or g.get("natural") in ("grassland", "scrub", "wood"))) > 0
+    pad = int((AREA["eMin"] - d.e0) / d.res)
+    lakeq = lake[pad:-pad, pad:-pad].repeat(2, 0).repeat(2, 1)
+    lake_v = vector(lakeq, 1.0, 50)
+    st = Streets(lake_v)
+    print("carreggiate", round(st.carriage.area), "marciapiedi", round(st.walk.area), "parcheggi", round(st.parking.area), "pietra", round(st.stone.area), flush=True)
 
     b = (AREA["eMin"], AREA["nMin"], AREA["eMax"], AREA["nMax"])
     ortho = np.moveaxis(mosaic("swissimage*", b, R)[:3], 0, -1).astype(np.float32)
     lum = ortho.mean(-1)
     exg = 2 * ortho[..., 1] - ortho[..., 0] - ortho[..., 2]
     chm = np.load(CACHE / "veg.npz")["chm"].repeat(2, 0).repeat(2, 1)
-    ig = ndi.gaussian_filter((exg > 14).astype(np.float32), 3) > 0.45
-    lakeq = Image.fromarray(lake.astype(np.uint8))
-    pad = int((AREA["eMin"] - d.e0) / d.res)
-    lakeq = np.asarray(lakeq)[pad:-pad, pad:-pad].repeat(2, 0).repeat(2, 1).astype(bool)
+    carriage, parking, stone, walk = (burn([g]) > 0 for g in (st.carriage, st.parking, st.stone, st.walk))
+    paved = burn([st.paved]) > 0
+    rail, lawn = burn([st.rail]) > 0, burn([st.lawn]) > 0
+    hard = carriage | parking | stone | walk | paved | rail
+    # verde: prati OSM, ortofoto verde, terreno sotto le chiome vicino ai prati, scarpate
+    green = ndi.gaussian_filter((exg > 14).astype(np.float32), 3) > 0.45
+    z = d.a[pad:-pad, pad:-pad]
+    slope = np.hypot(*np.gradient(ndi.gaussian_filter(z, 2), 0.5)).repeat(2, 0).repeat(2, 1)
+    open_green = green & (chm < 2)
+    grass = lawn | open_green | ((chm > 2.5) & (ndi.distance_transform_edt(~(open_green | lawn)) * R < 5)) | (slope > 0.45)
+    grass &= ~hard & ~foot & ~lakeq
+    grass_v = vector(grass, 0.9, 8).difference(shapely.union_all([st.carriage, st.parking, st.stone, st.walk, st.paved, st.bld]).buffer(0.02))
+    asphalt_v, paved_v = shapely.union_all([st.carriage, st.parking]), st.paved.difference(shapely.union_all([st.carriage, st.parking, st.stone, st.walk]))
 
-    hard = carriage | parking | stone | paved
-    grass = (lawn | ig) & ~hard & ~rail
-    near = ndi.distance_transform_edt(~kerbed) * R
-    walk = (near > 0) & (near < 2.2) & ~carriage & ~parking & ~stone & ~grass & ~foot & ~lakeq & ~rail
-    asphalt = (carriage | parking) & ~stone
-    stone &= ~foot
-    # le superfici carrabili si "ripuliscono" da auto e ombre: colore mediano locale dell'ortofoto
-    clean = (asphalt | stone | walk | paved) & ~foot
-    idx = ndi.distance_transform_edt(~(clean & (chm < 2)), return_distances=False, return_indices=True)
-    fill = ortho[idx[0], idx[1]]
-    small = np.stack([ndi.median_filter(ndi.zoom(fill[..., i], 0.2, order=1), size=13) for i in range(3)], -1)
-    med = np.stack([ndi.zoom(ndi.gaussian_filter(small[..., i], 2), 5, order=1) for i in range(3)], -1)[:H, :W]
+    # il pavimento dei portici sta sotto i tetti: solo nella texture del suolo prende la pietra della piazza
+    arc_v = shapely.LineString(CFG["portici"]).buffer(11).intersection(st.bld.buffer(0.3))
+    stone_v = st.stone.union(arc_v).difference(asphalt_v).difference(st.walk)
+
+    # colore del suolo: la mediana locale dell'ortofoto senza auto, chiome e ombre, separata per verde e superfici dure
+    def tint(valid, size=13):
+        idx = ndi.distance_transform_edt(~valid, return_distances=False, return_indices=True)
+        fill = ortho[idx[0], idx[1]]
+        small = np.stack([ndi.median_filter(ndi.zoom(fill[..., i], 0.2, order=1), size=size) for i in range(3)], -1)
+        return np.stack([ndi.zoom(ndi.gaussian_filter(small[..., i], 2), 5, order=1) for i in range(3)], -1)[:H, :W]
+
+    lit = ~foot & ~lakeq & (chm < 2) & (lum < 225)
+    med = tint(lit & ~green & (lum > 90))
     g = med.mean(-1, keepdims=True)
-    med = g + (med - g) * 0.45
-    med *= np.clip(g, 112, 148) / np.maximum(g, 1)
-    base = ortho.copy()
-    soft = ndi.gaussian_filter(clean.astype(np.float32), 0.8)[..., None]
-    tone = np.where(carriage[..., None], 0.80, np.where(stone[..., None], 1.04, np.where(walk[..., None], 1.18, 1.0)))
-    base = base * (1 - soft) + med * tone * soft
-    # sotto le chiome l'ortofoto mostra le foglie: si sfuma e si schiarisce
-    can = ndi.gaussian_filter(((chm > 2.5) & ~clean & ~foot).astype(np.float32), 2)[..., None]
-    blur = np.stack([ndi.gaussian_filter(ortho[..., i], 6) for i in range(3)], -1) * 1.12
-    base = base * (1 - can) + blur * can
-    # l'ortofoto contiene gia' le ombre del giorno del volo: si schiariscono, altrimenti raddoppiano
-    L = ndi.gaussian_filter(base.mean(-1), 2)
-    gain = np.where(clean | lakeq | foot, 1, np.clip(np.where(grass, 78, 104) / np.maximum(L, 1), 1, 2.4) ** 0.85)
-    gain = ndi.gaussian_filter(gain, 1.5)[..., None]
-    base = base * gain * (1 + (gain - 1) * np.array([0.06, 0.0, -0.12]))
-    # cordolo del marciapiede
-    kerb = carriage & (ndi.distance_transform_edt(carriage) * R <= 0.3) & ndi.binary_dilation(walk, iterations=2)
-    base[kerb] = 168
+    med = (g + (med - g) * 0.5) * np.clip(g, 118, 156) / np.maximum(g, 1)
+    turf = tint(lit & green & (lum > 58), 9)
+    g = turf.mean(-1, keepdims=True)
+    turf *= np.clip(g, 74, 100) / np.maximum(g, 1)
+    soft = lambda m, s=0.8: ndi.gaussian_filter(m.astype(np.float32), s)[..., None]
+    tone = np.where(carriage[..., None], 0.80, np.where(stone[..., None], 1.04, np.where(walk[..., None], 1.12, 1.0)))
+    k = soft(burn([grass_v]) > 0)
+    base = med * tone * (1 - k) + turf * k
+    # un po' della trama vera dell'ortofoto dove il suolo e' libero, senza ombre nette
+    detail = np.clip(lum / np.maximum(ndi.gaussian_filter(lum, 6), 1), 0.75, 1.3)[..., None]
+    free = soft(lit & (lum > 70) & ~carriage & ~parking & ~walk, 4)
+    base = base * (1 + (detail - 1) * 0.55 * free)
+    base[lakeq] = ortho[lakeq]
     base[rail] = base[rail] * 0.4 + np.array([112, 100, 90]) * 0.6
     base = np.clip(base, 0, 255).astype(np.uint8)
-    np.savez_compressed(CACHE / "surf.npz", carriage=carriage, asphalt=asphalt, stone=stone, walk=walk, grass=grass, rail=rail,
+    np.savez_compressed(CACHE / "surf.npz", carriage=carriage, asphalt=carriage | parking, stone=stone, walk=walk, grass=grass, rail=rail,
                         lake=lakeq, parking=parking, hard=hard)
-
-    hi = np.moveaxis(mosaic("swissimage*", b, 1000 / 8192)[:3], 0, -1)
-    hh, hw = hi.shape[:2]
-    up = lambda m, o=Image.Resampling.BILINEAR: np.asarray(Image.fromarray(m).resize((hw, hh), o))
-    # il pavimento dei portici sta sotto i tetti: solo nella texture del suolo prende la pietra della piazza
-    arc = burn([shapely.LineString(CFG["portici"]).buffer(11)]).astype(bool) & foot
-    floor = med * 1.04
-    k = ndi.gaussian_filter(arc.astype(np.float32), 1)[..., None]
-    under = base * (1 - k) + floor * k
-    stone |= arc
-    gh = up((np.clip(gain[..., 0] - 1, 0, 1.5) / 1.5 * 255).astype(np.uint8)).astype(np.float32)[..., None] / 255 * 1.5 + 1
-    hi = np.clip(hi * gh * (1 + (gh - 1) * np.array([0.06, 0.0, -0.12])), 0, 255)
-    soft = np.maximum(soft, k)
-    keep = up(((1 - np.maximum(soft, can)[..., 0]) * 255).astype(np.uint8)).astype(np.float32)[..., None] / 255
-    hi = (hi * keep + up(np.clip(under, 0, 255).astype(np.uint8)) * (1 - keep)).astype(np.uint8)
-    mask = np.stack([asphalt | walk | (paved & ~stone), stone, grass], -1).astype(np.uint8) * 255
-    mask = np.stack([ndi.gaussian_filter(mask[..., i].astype(np.float32), 1.2) for i in range(3)], -1).astype(np.uint8)
+    sidewalks(st)
 
     (OUT / "ground").mkdir(parents=True, exist_ok=True)
-    ts = 2048
+    ts = 1024
+    m1, m2 = np.zeros((H, W, 3), np.uint8), np.zeros((H, W, 3), np.uint8)
+    n_px = int(TILE / R)
     for ix, iz, e, n in tiles():
-        cx, cy = int(round((e - AREA["eMin"]) * 8.192)), int(round((AREA["nMax"] - n - TILE) * 8.192))
-        Image.fromarray(hi[cy:cy + ts, cx:cx + ts]).save(OUT / "ground" / f"{ix}_{iz}.webp", quality=84, method=5)
         mx, my = int((e - AREA["eMin"]) / R), int((AREA["nMax"] - n - TILE) / R)
-        Image.fromarray(mask[my:my + 1000, mx:mx + 1000]).save(OUT / "ground" / f"{ix}_{iz}_m.webp", quality=80, method=5)
-        # altezze: nodi ogni metro con un bordo di 1 m per le normali; centimetri sopra OH-20
-        E, N = np.meshgrid(e + np.arange(-1, TILE + 2), n + TILE - np.arange(-1, TILE + 2))
-        z = d(E, N)
-        np.round((z - OH + 20) * 100).astype("<u2").tofile(OUT / "ground" / f"{ix}_{iz}.bin")
+        box = np.s_[my:my + n_px, mx:mx + n_px]
+        for m, vs in ((m1, (asphalt_v, stone_v, grass_v)), (m2, (st.walk, paved_v, st.bld))):
+            for i, v in enumerate(vs):
+                m[box + (i,)] = distance(v, e, n + TILE, n_px)
+        Image.fromarray(base[box]).resize((ts, ts), Image.Resampling.BICUBIC).save(OUT / "ground" / f"{ix}_{iz}.webp", quality=86, method=5)
+        Image.fromarray(m1[box]).save(OUT / "ground" / f"{ix}_{iz}_m.webp", lossless=True, quality=90, method=4)
+        Image.fromarray(m2[box]).save(OUT / "ground" / f"{ix}_{iz}_n.webp", lossless=True, quality=90, method=4)
     Image.fromarray(base).resize((4096, 2731), Image.Resampling.LANCZOS).save(OUT / "overview.webp", quality=84, method=5)
-    Image.fromarray(mask).resize((2048, 1366)).save(OUT / "overview_m.webp", quality=80)
+    heights(d)
+    # da lontano bastano distanze a 0,7 m
+    for m, suffix in ((m1, "m"), (m2, "n")):
+        Image.fromarray(m).resize((2048, 1366), Image.Resampling.BOX).save(OUT / f"overview_{suffix}.webp", quality=92)
 
     # lago, moli e barriera invisibile lungo la riva
     polys = [shapely.geometry.shape(s) for s, v in shapes(lakeq.astype(np.uint8), mask=lakeq, transform=TF) if v == 1]
@@ -285,9 +304,11 @@ def main():
     json.dump({"lakeY": round(LAKE - OH, 3), "fence": fence, "lake": [ring(q.exterior.coords) for q in parts(lake_p)],
                "decks": [{"o": ring(q.exterior.coords), "h": [ring(i.coords) for i in q.interiors]} for q in parts(deck)],
                "roads": names}, open(OUT / "map.json", "w"), separators=(",", ":"), ensure_ascii=False)
-    loc, col = markings(roads, d)
-    loc.reshape(-1).tofile(OUT / "markings.bin")
+    # segnaletica: solo pianta, le quote le mette il gioco sulla sua maglia
+    q, col = st.markings()
+    np.stack([q[..., 0] - OE, ON - q[..., 1]], -1).astype("<f4").tofile(OUT / "markings.bin")
     col.tofile(OUT / "markings_col.bin")
+    pickle.dump({"signs": st.signs, "stalls": st.stalls, "bays": st.bays}, open(CACHE / "streets.pkl", "wb"))
     print("strade:", len(roads), "segnaletica:", len(col), "moli:", len(parts(deck)))
 
 

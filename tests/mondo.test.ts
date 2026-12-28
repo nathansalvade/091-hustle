@@ -18,6 +18,28 @@ for (const [ix, iz] of meta.tiles) { const b = file(`ground/${ix}_${iz}.bin`); h
 const idle = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
 
 describe('dati', () => {
+  it('le aperture hanno record interi, misure plausibili e non si accavallano', () => {
+    let total = 0, clash = 0;
+    for (const [ix, iz] of meta.tiles) {
+      const b = file(`buildings/${ix}_${iz}.win`), v = new DataView(b.buffer, b.byteOffset, b.length), seen = new Map<string, number[][]>();
+      expect(b.length % 36).toBe(0); total += b.length / 36;
+      for (let o = 0; o < b.length; o += 36) {
+        const f = (k: number) => v.getFloat32(o + k * 4, true), type = v.getUint8(o + 28), r = [f(0), f(1), f(2), f(3), f(4), f(5), f(6)];
+        expect(type).toBeLessThan(16); expect(Math.hypot(r[3], r[4])).toBeCloseTo(1, 2); expect(r[5]).toBeGreaterThan(0.2); expect(r[6]).toBeGreaterThan(0.2);
+        if (type === 15 || type === 5 || type === 13) continue; // insegne e porte stanno accanto alle vetrine
+        const cell = `${Math.floor(r[0] / 8)}_${Math.floor(r[2] / 8)}`, list = seen.get(cell) ?? []; seen.set(cell, list);
+        if (list.some((q) => q[3] * r[3] + q[4] * r[4] > 0.95 && Math.hypot(q[0] - r[0], q[2] - r[2]) < 0.3 && Math.abs(q[1] - r[1]) < 0.5)) clash++;
+        list.push(r);
+      }
+    }
+    expect(total).toBeGreaterThan(40000); expect(clash).toBe(0);
+  });
+  it('segnali, targhe e stalli sono a terra', () => {
+    const off = (x: number, y: number, z: number) => Math.abs(y - heights.at(x, z)!);
+    for (const [x, y, z] of props.stalls) expect(off(x, y, z)).toBeLessThan(0.6);
+    for (const [x, y, z] of props.plates) expect(off(x, y, z)).toBeLessThan(0.6);
+    for (const list of Object.values(props.signs)) for (const [x, y, z] of list) expect(off(x, y, z)).toBeLessThan(0.6);
+  });
   it('Piazza Grande e lago sono alla quota giusta', () => {
     expect(heights.at(-190, -25)! + meta.origin.h).toBeGreaterThan(195);
     expect(heights.at(-190, -25)! + meta.origin.h).toBeLessThan(200);
