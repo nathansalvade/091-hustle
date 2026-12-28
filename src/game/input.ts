@@ -11,6 +11,7 @@ export class Input {
   /** Spostamenti nel menu col gamepad, validi per l'ultimo fotogramma letto. */
   menu = { up: false, down: false, left: false, right: false, ok: false, back: false };
   private tilt = [0, 0];
+  private letting = false;
 
   constructor(private readonly el: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -27,7 +28,9 @@ export class Input {
 
   /** Falso se il browser rifiuta la cattura del mouse. */
   async lock() { try { await this.el.requestPointerLock?.(); return true; } catch { return false; } }
-  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+  unlock() { if (document.pointerLockElement) { this.letting = true; document.exitPointerLock(); } }
+  /** Vero, una volta sola, se il mouse e' stato liberato dal gioco e non da chi gioca con Esc. */
+  freed() { const was = this.letting; this.letting = false; return was; }
 
   private pad() { return [...(navigator.getGamepads?.() ?? [])].find((p) => p?.connected && p.mapping === 'standard') ?? null; }
   private any(...k: string[]) { return k.some((x) => this.keys.has(x)); }

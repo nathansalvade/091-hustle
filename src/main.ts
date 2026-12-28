@@ -130,8 +130,10 @@ async function main() {
     // dopo Esc il browser rifiuta il mouse per circa un secondo: si riprova una volta, poi basta un clic
     if (await input.lock() !== false) return;
     await new Promise((f) => setTimeout(f, 1300));
-    if (playing && !document.pointerLockElement && await input.lock() === false && playing) hud.note('Fai clic per guidare la visuale col mouse');
+    if (playing && !showMap && !document.pointerLockElement && await input.lock() === false && playing) hud.note('Fai clic per guidare la visuale col mouse');
   };
+  /** Con la mappa aperta il mouse e' libero: altrimenti Esc lo libererebbe e il browser non passerebbe il tasto al gioco. */
+  const openMap = (on: boolean) => { showMap = on; hud.map(on); if (on) input.unlock(); else void capture(); };
   const setPlaying = (on: boolean) => {
     if (on && opening) { dissolve(0.4); view.override = null; opening = false; }
     playing = on; input.enabled = on; hud.show(on); sound.menu(!on); canvas.classList.toggle('sfocato', !on);
@@ -155,7 +157,7 @@ async function main() {
   menu.onHour = (h) => { hour = h; if (opening) tour.hour = h; still = 3; };
   menu.onSound = (k) => sound.ui(k);
   canvas.addEventListener('click', () => { if (playing) input.lock(); });
-  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing && !navigator.webdriver) setPlaying(false); });
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !input.freed() && playing && !navigator.webdriver) setPlaying(false); });
 
   const enter = () => {
     let near = cars.map((c) => [c.position.distanceTo(player.pos), c] as const).sort((x, y) => x[0] - y[0])[0];
@@ -187,7 +189,7 @@ async function main() {
 
   const update = (dt: number) => {
     const act = input.read();
-    if (playing && act.pause) { setPlaying(false); return; }
+    if (playing && act.pause) { if (showMap) openMap(false); else setPlaying(false); return; }
     if (!playing) {
       const m = input.menu;
       if (Object.values(m).some(Boolean)) menu.device(true);
@@ -196,7 +198,7 @@ async function main() {
       if (opening && !playing) view.override = tour.frame(dt, veil.busy);
       return;
     }
-    if (act.map) { showMap = !showMap; hud.map(showMap); }
+    if (act.map) openMap(!showMap);
     if (act.view) { first = !first; if (first && car) { player.yaw = car.yaw; pitch = car.spec.gaze; } }
     if (act.time) hour = (hour + 1) % 24;
     if (act.use) { if (car) leave(); else enter(); }
@@ -310,7 +312,7 @@ async function main() {
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
     THREE, renderer, scene, camera, player, cars, parked, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
-    skids, get car() { return car; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
+    skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },
   } });
