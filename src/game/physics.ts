@@ -9,7 +9,7 @@ export class Physics {
   readonly world: RAPIER.World;
   readonly ground: RAPIER.RigidBody;
   static readonly STEP = 1 / 60;
-  /** Ostacoli che non fermano la telecamera dell'auto: sottili (tronchi, pali) o invisibili (limite del lago). */
+  /** Ostacoli che non fermano la sfera della telecamera: sottili (tronchi, pali) o invisibili (limite del lago). */
   private readonly thin = new Set<number>();
 
   static async create() { await RAPIER.init(); return new Physics(); }
@@ -59,7 +59,7 @@ export class Physics {
    */
   clearance(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, max: number, skip?: RAPIER.RigidBody): number {
     const seen = (c: RAPIER.Collider) => !this.thin.has(c.handle), none = { x: 0, y: 0, z: 0, w: 1 };
-    for (const r of [0.3, 0.12]) {
+    for (const r of [0.3, 0.2]) { // 0,2 m coprono gli angoli del piano di taglio vicino
       const hit = this.world.castShape(o, none, d, new RAPIER.Ball(r), 0, max, true, undefined, undefined, undefined, skip, seen);
       if (!hit) return max;
       if (hit.time_of_impact > 0) return hit.time_of_impact;
