@@ -16,7 +16,7 @@ import { Cpt } from './world/cpt';
 import { covered, taken } from './world/sites';
 import { Physics } from './game/physics';
 import { Input } from './game/input';
-import { Player } from './game/player';
+import { apart, Player } from './game/player';
 import { BEAM, beam, Car } from './game/car';
 import { Dials, RIDE } from './game/carmodel';
 import { CARS, type CarType } from './game/carspec';
@@ -108,7 +108,7 @@ async function main() {
   const lots = propsData.cars.filter(([x, , z]) => !taken(x, z) && propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
   const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
   parked.group.name = 'sosta'; scene.add(parked.group);
-  const dials = new Dials(), driver = new Figure(), skids = new Skids(), smoke = new Smoke();
+  const dials = new Dials(), driver = new Figure(), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
   const headlight = new THREE.SpotLight(0xfff0d0, 0, 70, 0.52, 0.55, 1.3);
@@ -130,8 +130,10 @@ async function main() {
     // dopo Esc il browser rifiuta il mouse per circa un secondo: si riprova una volta, poi basta un clic
     if (await input.lock() !== false) return;
     await new Promise((f) => setTimeout(f, 1300));
-    if (playing && !document.pointerLockElement && await input.lock() === false && playing) hud.note('Fai clic per guidare la visuale col mouse');
+    if (playing && !showMap && !document.pointerLockElement && await input.lock() === false && playing) hud.note('Fai clic per guidare la visuale col mouse');
   };
+  /** Con la mappa aperta il mouse e' libero: altrimenti Esc lo libererebbe e il browser non passerebbe il tasto al gioco. */
+  const openMap = (on: boolean) => { showMap = on; hud.map(on); if (on) input.unlock(); else void capture(); };
   const setPlaying = (on: boolean) => {
     if (on && opening) { dissolve(0.4); view.override = null; opening = false; }
     playing = on; input.enabled = on; hud.show(on); sound.menu(!on); canvas.classList.toggle('sfocato', !on);
@@ -155,7 +157,7 @@ async function main() {
   menu.onHour = (h) => { hour = h; if (opening) tour.hour = h; still = 3; };
   menu.onSound = (k) => sound.ui(k);
   canvas.addEventListener('click', () => { if (playing) input.lock(); });
-  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing && !navigator.webdriver) setPlaying(false); });
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !input.freed() && playing && !navigator.webdriver) setPlaying(false); });
 
   const enter = () => {
     let near = cars.map((c) => [c.position.distanceTo(player.pos), c] as const).sort((x, y) => x[0] - y[0])[0];
@@ -187,7 +189,7 @@ async function main() {
 
   const update = (dt: number) => {
     const act = input.read();
-    if (playing && act.pause) { setPlaying(false); return; }
+    if (playing && act.pause) { if (showMap) openMap(false); else setPlaying(false); return; }
     if (!playing) {
       const m = input.menu;
       if (Object.values(m).some(Boolean)) menu.device(true);
@@ -196,7 +198,7 @@ async function main() {
       if (opening && !playing) view.override = tour.frame(dt, veil.busy);
       return;
     }
-    if (act.map) { showMap = !showMap; hud.map(showMap); }
+    if (act.map) openMap(!showMap);
     if (act.view) { first = !first; if (first && car) { player.yaw = car.yaw; pitch = car.spec.gaze; } }
     if (act.time) hour = (hour + 1) % 24;
     if (act.use) { if (car) leave(); else enter(); }
@@ -250,20 +252,22 @@ async function main() {
         // il punto inquadrato segue la quota dell'auto con dolcezza: sospensioni e cordoli non fanno tremare l'immagine
         const y = at.y + 0.25;
         pivot = pivot === null || Math.abs(pivot - y) > 0.5 ? y : pivot + (y - pivot) * (1 - Math.exp(-dt * 11)); at.y = pivot;
-      } else at.addScaledVector(new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)), 0.38);
+      } else {
+        // sopra la spalla, ma solo quanto lo spazio di fianco permette: a ridosso di un muro il punto finirebbe al di la'
+        const side = new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)); at.addScaledVector(side, ph.clearance(at, side, 0.38, player.body));
+      }
       const back = dir.clone().negate();
-      let room: number;
-      if (car) {
-        room = ph.clearance(at, back, want, car.body);
-        if (back.y < 0) room = Math.min(room, (at.y - map.lakeY - 0.35) / -back.y); // mai sotto il pelo dell'acqua
-      } else { const hit = ph.ray(at, back, want + 0.3, player.body); room = hit === null ? want : hit - 0.25; }
-      const free = Math.max(0.4, Math.min(want, room));
+      let room = ph.clearance(at, back, want, car ? car.body : player.body);
+      if (car) { if (back.y < 0) room = Math.min(room, (at.y - map.lakeY - 0.35) / -back.y); } // mai sotto il pelo dell'acqua
+      else { const hit = ph.ray(at, back, want + 0.3, player.body); if (hit !== null) room = Math.min(room, hit - 0.25); } // a piedi fermano la vista anche tronchi e pali
+      const free = Math.max(0.02, Math.min(want, room)); // quasi zero, non zero: serve una direzione in cui guardare
       camDist = free < camDist ? free : camDist + (free - camDist) * (1 - Math.exp(-dt * 5));
       eye.copy(at).addScaledVector(back, camDist);
     }
     (car ? driver : player.model).detail(eye.distanceTo(focus) - (car ? 0 : 0.8));
     trees.reveal(car ? eye : null, first ? eye : at);
-    player.model.g.visible = !car && !first;
+    // con le spalle al muro la telecamera arriva addosso al personaggio: meglio non disegnarlo che mostrarne l'interno
+    player.model.g.visible = !car && !first && apart(eye, focus) > 0.55;
     if (car) {
       headlight.position.set(0, 0.35, -2.1).applyQuaternion(car.group.quaternion).add(car.group.position);
       if (night > 0) {
@@ -318,7 +322,7 @@ async function main() {
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
     THREE, renderer, scene, camera, player, cars, parked, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
-    skids, get car() { return car; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
+    skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },
   } });

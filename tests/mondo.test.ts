@@ -84,6 +84,12 @@ describe('fisica', () => {
     expect(p.pos.z).toBeLessThan(z0 - 4);
     expect(p.pos.z).toBeGreaterThan(z0 - 6);
   });
+  it('da fermo i piedi stanno sul terreno, non sopra', () => {
+    const p = new Player(ph), x = 233, z = -314, y = heights.at(x, z)!;
+    p.place(x, y + 0.1, z, 0); ph.world.step();
+    for (let i = 0; i < 60; i++) { p.step(idle, Physics.STEP); ph.world.step(); }
+    expect(Math.abs(p.pos.y - y)).toBeLessThan(0.008);
+  });
   it('la telecamera dell’auto si ferma prima dei muri e ignora tronchi e limiti invisibili', () => {
     const x = -190, z = -25, y = heights.at(x, z)! + 60, o = { x, y, z }, d = { x: 1, y: 0, z: 0 };
     ph.cylinder(x + 2, y - 1, z, 0.3, 2);
