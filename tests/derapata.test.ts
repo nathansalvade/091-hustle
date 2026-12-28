@@ -53,6 +53,13 @@ describe.each(TYPES.map((t) => [t] as const))('%s', (type) => {
     expect(Math.abs(car.drift)).toBeLessThan(0.1);
   });
 
+  it('dall’abitacolo il volante sta nell’inquadratura, sotto la linea della strada', () => {
+    const { car } = scene(type), hub = (car.model as unknown as { wheel: THREE.Mesh }).wheel.position, [, y, z] = car.spec.eye, below = (h: number) => Math.atan2(y - h, z - hub.z) - car.spec.gaze;
+    expect(z - hub.z).toBeGreaterThan(0.4); // braccia quasi distese, non il viso sul volante
+    expect(below(hub.y)).toBeLessThan(THREE.MathUtils.degToRad(31)); // meta' del campo visivo verticale
+    expect(below(hub.y + 0.175)).toBeGreaterThan(THREE.MathUtils.degToRad(8));
+  });
+
   it('le ruote girano quanto la strada percorsa', () => {
     const { car, run, upTo } = scene(type), wheel = () => (car as unknown as { spin: number[] }).spin[0];
     upTo(8); const z = car.position.z, a = wheel(); run(2, { gas: 0.2 });
