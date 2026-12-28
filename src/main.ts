@@ -17,7 +17,7 @@ import { covered, taken } from './world/sites';
 import { Physics } from './game/physics';
 import { Input } from './game/input';
 import { Player } from './game/player';
-import { Car } from './game/car';
+import { BEAM, beam, Car } from './game/car';
 import { Dials, RIDE } from './game/carmodel';
 import { CARS, type CarType } from './game/carspec';
 import { Pace } from './game/pace';
@@ -117,7 +117,7 @@ async function main() {
   ph.world.step();
 
   const minimap = new Minimap(meta, map, propsData, prints), input = new Input(canvas);
-  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null, reach = 180, pivot: number | null = null;
+  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null, reach = 180, pivot: number | null = null, gap = BEAM;
   const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
   const apply = (s: Settings) => {
@@ -264,7 +264,15 @@ async function main() {
     (car ? driver : player.model).detail(eye.distanceTo(focus) - (car ? 0 : 0.8));
     trees.reveal(car ? eye : null, first ? eye : at);
     player.model.g.visible = !car && !first;
-    if (car) { headlight.intensity = 260 * night; headlight.position.set(0, 0.35, -2.1).applyQuaternion(car.group.quaternion).add(car.group.position); headlight.target.position.set(0, -0.6, -14).applyQuaternion(car.group.quaternion).add(car.group.position); } else headlight.intensity = 0;
+    if (car) {
+      headlight.position.set(0, 0.35, -2.1).applyQuaternion(car.group.quaternion).add(car.group.position);
+      if (night > 0) {
+        // davanti a un muro vicino il fascio si allarga e si attenua: altrimenti lascia un disco bianco che sembra sospeso sopra l'auto
+        const body = car.body, turn = car.group.quaternion, near = Math.min(...[-0.35, 0, 0.35].map((a) => ph.clearance(headlight.position, new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)).applyQuaternion(turn), BEAM, body)));
+        gap += (near - gap) * (1 - Math.exp(-dt * 10)); const b = beam(gap); headlight.intensity = 260 * night * b.power; headlight.angle = b.angle;
+      } else headlight.intensity = 0;
+      headlight.target.position.set(0, -0.6, -14).applyQuaternion(car.group.quaternion).add(car.group.position);
+    } else headlight.intensity = 0;
 
     streetTimer -= dt; edge -= dt;
     if (streetTimer < 0) { streetTimer = 0.4; street = streetAt(minimap.roads, focus.x, focus.z); shore = Math.min(...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }

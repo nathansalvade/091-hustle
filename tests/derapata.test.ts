@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Physics } from '../src/game/physics';
-import { Car, grip } from '../src/game/car';
+import { BEAM, beam, Car, grip } from '../src/game/car';
 import { TYPES, type CarType } from '../src/game/carspec';
 import { Skids } from '../src/game/tyres';
 import type { Actions } from '../src/game/input';
@@ -28,6 +28,12 @@ function scene(type: CarType) {
 }
 
 it('la gomma tiene di piu’ prima di strisciare', () => { expect(grip(0)).toBe(0); expect(grip(0.14)).toBeCloseTo(1); expect(grip(0.6)).toBeLessThan(0.85); });
+
+it('i fari non bruciano il muro davanti al muso', () => {
+  const light = (d: number) => beam(d).power * d ** -1.3; // stesso calo con la distanza della luce in main.ts
+  for (const d of [0.2, 0.5, 1, 3, 8]) expect(light(d)).toBeLessThanOrEqual(light(BEAM) * 1.001);
+  expect(beam(BEAM)).toEqual({ power: 1, angle: 0.52 });
+});
 
 describe.each(TYPES.map((t) => [t] as const))('%s', (type) => {
   beforeAll(() => RAPIER.init());
