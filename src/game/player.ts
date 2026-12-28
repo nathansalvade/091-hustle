@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RAPIER, type Physics } from './physics';
 import type { Actions } from './input';
 import { Figure } from './figure';
+import type { Look } from './folk';
 import { pose, stride, type Motion } from './gait';
 import { mix } from './shape';
 
@@ -14,7 +15,7 @@ export class Player {
   readonly pos = new THREE.Vector3(); // piedi
   readonly body: RAPIER.RigidBody;
   readonly collider: RAPIER.Collider;
-  readonly model = new Figure();
+  readonly model: Figure;
   yaw = 0;
   speed = 0;
   grounded = false;
@@ -28,7 +29,8 @@ export class Player {
   private readonly ctrl: RAPIER.KinematicCharacterController;
   private readonly prev = new THREE.Vector3();
 
-  constructor(ph: Physics) {
+  constructor(ph: Physics, look: Look | null = null) {
+    this.model = new Figure(look);
     this.body = ph.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     this.collider = ph.world.createCollider(RAPIER.ColliderDesc.capsule(HALF, RAD), this.body);
     const c = this.ctrl = ph.world.createCharacterController(GAP);

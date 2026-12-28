@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Physics } from '../src/game/physics';
@@ -6,6 +7,9 @@ import { BEAM, beam, Car, grip } from '../src/game/car';
 import { TYPES, type CarType } from '../src/game/carspec';
 import { Skids, type Trace } from '../src/game/tyres';
 import type { Actions } from '../src/game/input';
+
+/** Misure scritte nel modello dal generatore. */
+const drawn = (type: CarType) => { const b = readFileSync(new URL(`../public/data/vivi/${type}.glb`, import.meta.url)); return (JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()) as { scenes: { extras: { volante: number[]; raggio: number; carreggiata: number; assi: number[] } }[] }).scenes[0].extras; };
 
 const idle: Actions = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
 
@@ -69,7 +73,8 @@ describe.each(TYPES.map((t) => [t] as const))('%s', (type) => {
   });
 
   it('dall’abitacolo il volante sta nell’inquadratura, sotto la linea della strada', () => {
-    const { car } = scene(type), hub = (car.model as unknown as { wheel: THREE.Mesh }).wheel.position, [, y, z] = car.spec.eye, below = (h: number) => Math.atan2(y - h, z - hub.z); // angolo sotto l'orizzonte
+    const { car } = scene(type), d = drawn(type), hub = new THREE.Vector3(...d.volante), [, y, z] = car.spec.eye, below = (h: number) => Math.atan2(y - h, z - hub.z); // angolo sotto l'orizzonte
+    expect([d.raggio, d.carreggiata, ...d.assi]).toEqual([car.spec.radius, car.spec.track, car.spec.front, car.spec.rear]); // la fisica conosce le ruote disegnate
     expect(z - hub.z).toBeGreaterThan(0.4); // braccia quasi distese, non il viso sul volante
     expect(below(hub.y) - car.spec.gaze).toBeLessThan(THREE.MathUtils.degToRad(31)); // meta' del campo visivo verticale
     expect(below(hub.y + 0.175)).toBeGreaterThan(THREE.MathUtils.degToRad(8));

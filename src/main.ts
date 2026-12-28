@@ -18,11 +18,12 @@ import { Physics } from './game/physics';
 import { Input } from './game/input';
 import { apart, Player } from './game/player';
 import { BEAM, beam, Car } from './game/car';
-import { Dials, RIDE } from './game/carmodel';
+import { Dials, garage, RIDE } from './game/carmodel';
 import { CARS, type CarType } from './game/carspec';
 import { Pace } from './game/pace';
 import { Parked } from './game/parked';
 import { Figure } from './game/figure';
+import { look } from './game/folk';
 import { sit } from './game/gait';
 import { Skids, Smoke } from './game/tyres';
 import { Sound } from './game/audio';
@@ -100,15 +101,16 @@ async function main() {
   const height = (x: number, z: number) => streets.floor(x, z);
   const gaze = new THREE.Vector3(), rest = new THREE.Vector3();
   const slope = (x: number, z: number) => new THREE.Vector3(height(x - 1, z) - height(x + 1, z), 2, height(x, z - 1) - height(x, z + 1)).normalize();
-  const player = new Player(ph);
+  const [hero] = await step(Promise.all([look('eroe'), garage()]), 0.04), player = new Player(ph, hero);
   scene.add(player.model.g);
   // una berlina, una supercar e un SUV pronti accanto alla partenza; le altre stanno negli stalli e nei parcheggi OSM
   const spots: [number, number, number, CarType][] = [[191, -307, 0.35 + Math.PI, 'berlina'], [209.8, -307.2, 1.85, 'supercar'], [219.4, -313.2, 1.85, 'suv']];
   const cars = spots.map(([x, z, yaw, type]) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); return c; });
   const lots = propsData.cars.filter(([x, , z]) => !taken(x, z) && propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
   const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
+  await parked.show();
   parked.group.name = 'sosta'; scene.add(parked.group);
-  const dials = new Dials(), driver = new Figure(), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();
+  const dials = new Dials(), driver = new Figure(hero), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
   const headlight = new THREE.SpotLight(0xfff0d0, 0, 70, 0.52, 0.55, 1.3);
@@ -169,7 +171,7 @@ async function main() {
       const c = new Car(ph, s.x, s.y, s.z, s.yaw, slope(s.x, s.z), CARS[s.type].colors.indexOf(s.color) + CARS[s.type].colors.length * cars.length, s.type);
       scene.add(c.group); cars.push(c); near = [0, c];
     }
-    car = near[1]; heading = null; dials.mount(car.model); if (first) { player.yaw = car.yaw; pitch = car.spec.gaze; } car.start(); car.model.driver.add(driver.g); player.setActive(false); sound.door();
+    car = near[1]; heading = null; dials.mount(car.model); if (first) { player.yaw = car.yaw; pitch = car.spec.gaze; } car.start(); car.model.driver.add(driver.g); driver.g.scale.setScalar(car.spec.half.x < 0.7 ? 0.88 : 1); player.setActive(false); sound.door();
   };
   const leave = () => {
     if (!car) return;
@@ -227,7 +229,7 @@ async function main() {
     reach += ((car ? 190 + Math.min(150, Math.abs(car.speed) * 6) : 150) - reach) * (1 - Math.exp(-dt * 1.2));
     const alpha = acc / Physics.STEP, night = sky.night;
     for (const c of cars) if (c.active) c.render(alpha, c === car && night > 0.25, c === car && act.brake > 0 && c.speed > 0.3, c === car);
-    if (car) { driver.g.visible = !first; if (!first) sit(driver, car.steer, car.spec.cabin.y < 0.2 ? 1 : 0); }
+    if (car) { driver.g.visible = !first; if (!first) sit(driver, car.steer, car.spec.cabin.y < 0.2 ? 1 : car.spec.seat[1] < 0.4 ? 0.35 : 0, car.spec.floor - car.spec.seat[1]); }
     smoke.update(dt, renderer.domElement.height, 1 - night * 0.8);
     if (car) focus.copy(car.group.position); else player.render(alpha, focus);
 

@@ -1,4 +1,4 @@
-import { cycle, mix, smooth, type Key } from './shape';
+import { clamp, cycle, mix, smooth, type Key } from './shape';
 import { lerpAngle, type Figure } from './figure';
 
 const deg = Math.PI / 180, wave = (k: Key[]) => { const f = cycle(k); return (p: number) => f(p) * deg; };
@@ -54,13 +54,15 @@ export function pose(f: Figure, m: Motion) {
   b.hips.position.y -= f.lowest() * (1 - m.air); b.hips.position.y += fly - 0.004 + m.air * 0.02;
 }
 
-/** Al volante: bacino sul sedile, mani sulla corona. */
-export function sit(f: Figure, steer: number, low: number) {
-  const b = f.bones; f.reset(); f.g.rotation.set(0, 0, 0); b.hips.position.set(0, 0.12, 0.13);
-  b.hips.rotation.x = 0.3 + low * 0.12; b.spine.rotation.x = -0.06; b.chest.rotation.x = -0.05; b.neck.rotation.x = -0.1; b.head.rotation.x = -0.09 - low * 0.12; b.head.rotation.y = steer * 0.5;
+/** Al volante: bacino sul sedile, mani sulla corona. `low` da 0 a 1: quanto si sta sdraiati; `floor`: pianale rispetto al sedile. */
+export function sit(f: Figure, steer: number, low: number, floor = -0.19) {
+  const b = f.bones, hip = 0.12 - low * 0.05, back = 0.3 + low * 0.34, thigh = 1.62 + (low < 1 ? low * 0.4 : 0); f.reset(); f.g.rotation.set(0, 0, 0); b.hips.position.set(0, hip, 0.13);
+  b.hips.rotation.x = back; b.spine.rotation.x = -0.06; b.chest.rotation.x = -0.05; b.neck.rotation.x = -0.1 - low * 0.16; b.head.rotation.x = -0.09 - low * 0.18; b.head.rotation.y = steer * 0.5;
+  // la gamba si distende quanto serve perche' la scarpa posi sul pianale
+  const l = 0.42 * f.leg, shin = Math.acos(clamp((hip - l * Math.cos(thigh) - floor - 0.12) / l, 0.05, 0.98));
   for (const s of [0, 1] as const) {
     const k = s ? 1 : -1;
-    b[`thigh${s}`].rotation.set(1.2 + low * 0.1, k * -0.12, k * 0.08); b[`shin${s}`].rotation.x = -1.02 + low * 0.45; b[`foot${s}`].rotation.x = 0.1;
-    b[`arm${s}`].rotation.set(0.62 + k * steer * 0.35, 0, k * 0.12); b[`fore${s}`].rotation.set(0.62 - k * steer * 0.25, k * 0.25, 0); b[`hand${s}`].rotation.set(0.1, 0, 0);
+    b[`thigh${s}`].rotation.set(thigh - back, k * -0.12, k * 0.08); b[`shin${s}`].rotation.x = shin - thigh; b[`foot${s}`].rotation.x = 0.45 - shin;
+    b[`arm${s}`].rotation.set(0.62 - low * 0.12 + k * steer * 0.35, 0, k * 0.12); b[`fore${s}`].rotation.set(0.62 - k * steer * 0.25, k * 0.25, 0); b[`hand${s}`].rotation.set(0.1, 0, 0);
   }
 }
