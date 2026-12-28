@@ -2,6 +2,7 @@ node_modules/
 dist/
 release/
 data/raw/
+data/modelli/
 .venv/
 __pycache__/
 *.log

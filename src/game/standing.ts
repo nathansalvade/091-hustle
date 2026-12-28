@@ -32,19 +32,19 @@ export class Standing {
       for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * 0.86, along = -0.9 + r() * 0.3; this.put(r() < 0.68 ? 'scooter' : 'moto', x + Math.cos(yaw) * o + Math.sin(yaw) * along, z - Math.sin(yaw) * o + Math.cos(yaw) * along, yaw + (r() - 0.5) * 0.16, 0.09, Math.floor(r() * 9)); }
     }
   }
-  /** Un autobus fermo dove la strada accanto alla fermata lascia passare: corsia di destra, muso nel verso di marcia. */
+  /** Un autobus fermo dove la strada accanto alla fermata e' larga almeno 9 m, cosi' le auto passano ancora: corsia di destra, muso nel verso di marcia. */
   buses(stops: readonly Place[], roads: readonly Road[], most = 4) {
     for (const [x, , z] of stops) {
       if (this.list.autobus.length >= most) break;
       let best = 12, at: [number, number, number, number] | null = null;
-      for (const r of roads) if (!r.u && r.w >= 6 && ['primary', 'secondary', 'tertiary', 'residential'].includes(r.k)) for (let i = 1; i < r.p.length; i++) {
-        const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i], l = Math.hypot(bx - ax, bz - az); if (l < 12.5) continue;
-        const ex = (bx - ax) / l, ez = (bz - az) / l, t = Math.max(6.2, Math.min(l - 6.2, (x - ax) * ex + (z - az) * ez)), px = ax + ex * t, pz = az + ez * t, d = Math.hypot(px - x, pz - z);
+      for (const r of roads) if (!r.u && r.w >= 9 && ['primary', 'secondary', 'tertiary'].includes(r.k)) for (let i = 1; i < r.p.length; i++) {
+        const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i], l = Math.hypot(bx - ax, bz - az); if (l < 9.5) continue;
+        const ex = (bx - ax) / l, ez = (bz - az) / l, t = Math.max(4.7, Math.min(l - 4.7, (x - ax) * ex + (z - az) * ez)), px = ax + ex * t, pz = az + ez * t, d = Math.hypot(px - x, pz - z);
         if (d < best) { best = d; const s = (x - px) * -ez + (z - pz) * ex > 0 ? 1 : -1, o = r.w / 2 - 1.5; at = [px - ez * o * s, pz + ex * o * s, Math.atan2(-ex * s, -ez * s), r.w]; }
       }
       if (!at) continue;
       const [px, pz, yaw] = at, y = this.height(px, pz), clear = [-5, -2.5, 0, 2.5, 5].every((k) => [-0.8, 0.8].every((s) => { const qx = px + Math.sin(yaw) * k + Math.cos(yaw) * s, qz = pz + Math.cos(yaw) * k - Math.sin(yaw) * s; return Math.abs(this.height(qx, qz) - y) < 0.7 && this.ph.free(qx, this.height(qx, qz), qz); }));
-      if (clear && this.list.autobus.every((b) => Math.hypot(b.x - px, b.z - pz) > 90)) this.put('autobus', px, pz, yaw, 0, 0);
+      if (clear && this.list.autobus.every((b) => Math.hypot(b.x - px, b.z - pz) > 60)) this.put('autobus', px, pz, yaw, 0, 0);
     }
   }
   async show() {

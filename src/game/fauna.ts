@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { random } from '../world/detail';
 import type { Crowd, View, Walker } from './crowd';
 import { lerpAngle } from './figure';
-import { beast, Body, type Kind } from './fur';
+import { beast, Body, LAKE, type Kind } from './fur';
 import type { Node } from './paths';
 import type { Physics } from './physics';
 import { clamp, mix } from './shape';
@@ -49,10 +49,12 @@ export class Fauna {
   private readonly flocks = [0, 1].map(() => ({ x: 1e9, z: 1e9 })); private readonly shore: { x: number; z: number }[] = []; private near: Node[] = []; private seen = new THREE.Vector2(1e9, 0);
 
   constructor(private readonly ph: Physics, private readonly crowd: Crowd, private readonly nodes: readonly Node[], lake: readonly (readonly (readonly [number, number])[])[], private readonly lakeY: number, private readonly height: (x: number, z: number) => number, private readonly closed: (x: number, z: number) => boolean) {
+    LAKE.value = lakeY;
     // specchi d'acqua vicini alla riva, dove il fondo e' abbastanza basso
     for (const l of lake) for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i], d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 10); for (let k = 0; k < n; k++) for (const s of [-1, 1]) { const x = ax + (bx - ax) * k / n - (bz - az) / (d || 1) * 13 * s, z = az + (bz - az) * k / n + (bx - ax) / (d || 1) * 13 * s; if (this.wet(x, z)) this.shore.push({ x, z }); } }
   }
-  private wet(x: number, z: number) { return [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].every(([a, b]) => this.height(x + a, z + b) < this.lakeY - 0.35); }
+  /** Acqua libera: fondo basso tutt'attorno e nessun pontile sopra. */
+  private wet(x: number, z: number) { return this.ph.ray({ x, y: this.lakeY + 6, z }, { x: 0, y: -1, z: 0 }, 5.9) === null && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].every(([a, b]) => this.height(x + a, z + b) < this.lakeY - 0.35); }
 
   async load() {
     const get = async (l: string[]) => Promise.all(l.map(beast)), [dogs, cats, doves, [gull, swan, drake, duck]] = await Promise.all([get(DOGS), get(CATS), get(DOVES), get(['gabbiano', 'cigno', 'germano', 'anatra'])]);

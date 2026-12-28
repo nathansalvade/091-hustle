@@ -17,7 +17,7 @@ const res = await page.evaluate(async () => {
   const settle = async () => { g.draw(); while (g.terrain.pending) await new Promise((r) => setTimeout(r, 50)); g.draw(); };
   const sample = async (name) => { await settle(); window.gc?.(); const m = g.renderer.info.memory; log.push(`${name}: ${m.geometries} geometrie, ${m.textures} texture, ${g.ph.world.colliders.len()} collisori, ${g.ph.world.bodies.len()} corpi, ${Math.round(performance.memory.usedJSHeapSize / 1e6)} MB JS`); return m.geometries + m.textures; };
   const seen = []; await sample('partenza');
-  for (let lap = 0; lap < 3; lap++) {
+  for (let lap = 0; lap < 7; lap++) {
     // sale su un'auto in sosta, la guida, la lascia
     const s = g.parked.near(new g.THREE.Vector3(180, g.height(180, -300), -300), 200), n = g.parked.count, had = g.cars.length;
     g.player.place(s.x + Math.cos(s.yaw) * 1.7, s.y + 0.1, s.z - Math.sin(s.yaw) * 1.7); g.advance(0.4); tap('KeyE');
@@ -30,7 +30,8 @@ const res = await page.evaluate(async () => {
     if (g.car) { ok = false; break; }
     g.menu.onHome(); g.menu.onPlay(); g.advance(0.1); seen.push(await sample(`giro ${lap + 1}`)); ok &&= g.cars.length === 3 && g.parked.count === n;
   }
-  ok &&= seen.at(-1) - seen[0] <= 6;
+  // passanti e animali arrivano in scheda la prima volta che si vedono: il confronto parte dal quarto giro, a modelli caricati
+  ok &&= seen.at(-1) - seen[3] <= 6;
   return { ok, log };
 });
 console.log(res.log.join('\n')); console.log(res.ok && !errors.length ? 'OK' : 'FALLITO', errors.join('\n'));

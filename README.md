@@ -80,7 +80,8 @@ Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va an
 | Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica (altrove è scelta fra quelle tipiche del Lago Maggiore in base a forma e posizione); gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |
 | Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
 | Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
-| Auto | – | Tre modelli inventati (berlina, supercar, SUV), targhe di fantasia; quali stalli sono occupati |
+| Veicoli | – | Dieci modelli inventati: sei auto guidabili, autobus, moto, scooter e biciclette; targhe di fantasia; quali stalli sono occupati |
+| Persone e animali | Camminano su vie, marciapiedi e strisce della mappa | Tutto il resto: aspetto, numero, percorsi. Non ritraggono nessuno |
 
 La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
 
@@ -112,6 +113,9 @@ npm run dev
 | `node tools/cabin.mjs shots` | Screenshot dall'abitacolo e da fuori, su Via Luini, Viale Balli e Via Stazione (serve Playwright) |
 | `node tools/fisica.mjs` | Misura contatto delle ruote, assetto, frenata, cordoli e stabilità della telecamera (serve Playwright) |
 | `node tools/memoria.mjs` | Cerca perdite di memoria fra partite, giri e auto in sosta (serve Playwright) |
+| `node tools/vita.mjs shots` | Fa vivere la città per 40 secondi in cinque luoghi, controlla passanti e animali, li fotografa (serve Playwright) |
+| `node tools/vetture.mjs shots` | Entra in ogni tipo di auto, guida, sterza, scende e fotografa (serve Playwright) |
+| `node tools/vetrina.mjs shots scena.mjs` | Fotografa i modelli in uno studio neutro (serve Playwright) |
 | `node tools/perf.mjs media` | Chiamate di disegno, triangoli e peso di ogni parte della scena (serve Playwright) |
 | `node tools/garage.mjs shots` | Screenshot di auto, personaggio e derapata (serve Playwright) |
 
