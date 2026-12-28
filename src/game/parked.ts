@@ -51,6 +51,8 @@ export class Parked {
   }
 
   get count() { return this.list.length; }
+  /** Stalli segnati in cui non c'e' nessuno. */
+  empty() { return this.stalls.filter(([x, , z]) => !this.list.some((c) => Math.hypot(c.x - x, c.z - z) < 2) && !this.taken.some(([a, b]) => Math.hypot(a - x, b - z) < 5)); }
   /** Auto in sosta piu' vicina entro `reach` metri. */
   near(p: THREE.Vector3, reach: number): Spot | null {
     let best: Still | null = null, d = reach;

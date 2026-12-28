@@ -346,7 +346,7 @@ def crop(img, lo, hi, w, h, pad):
     if m > 2:
         a = np.pad(np.asarray(img), ((m, m), (m, m)) + ((0, 0),) * (np.asarray(img).ndim - 2), mode="edge")
         img, x0, y0, x1, y1 = Image.fromarray(a), x0 + m, y0 + m, x1 + m, y1 + m
-    return img.resize((w + pad * 2, h + pad * 2), Image.LANCZOS if sx > 1 else Image.BICUBIC, box=(x0, y0, x1, y1))
+    return img.resize((w + pad * 2, h + pad * 2), Image.LANCZOS if sx > 1 else Image.BICUBIC, box=(max(x0, 0), max(y0, 0), min(x1, img.width), min(y1, img.height)))
 
 
 def atlas(parts, side, pad=4):
@@ -476,6 +476,8 @@ def build(name, spec, out, side=1024, lods=(1.0,), quality=88):
         w /= w.sum(1, keepdims=True)
         if s.get("forma"):
             q = s["forma"](q, P)
+        if s.get("scosta"):  # gli strati esterni stanno un po' piu' in fuori
+            q = q + vertex_normals(q, c["f"]) * s["scosta"]
         kind = s.get("tipo", "abito")
         png = s.get("tex") and FONTI / "packs" / s["tex"] or next(iter(sorted(folder.glob("*diffuse*.png")) or sorted(folder.glob("*.png"))), None)
         tex = load(png, "RGBA") if png else Image.new("RGBA", (64, 64), (200, 200, 200, 255))
@@ -488,6 +490,11 @@ def build(name, spec, out, side=1024, lods=(1.0,), quality=88):
             if kind == "occhi":  # l'atlante degli occhi e' condiviso: si usa intero
                 pass
             parts.append(Part(kind, q, w, c["uv"], c["f"], c["ft"], tex, rough, {"capelli": 3, "occhi": 4}.get(kind, 5), density={"occhi": 3.0, "capelli": 1.5}.get(kind, 2.0), rules=rules, alpha=kind != "occhi", whole=kind in ("ciglia", "sopracciglia")))
+    # la pelle coperta rientra di qualche millimetro: non buca la stoffa quando il corpo si piega
+    from scipy.spatial import cKDTree
+    cloth = np.concatenate([x.p for x in parts if x.kind == 2])
+    near = cKDTree(cloth).query(parts[0].p)[0]
+    parts[0].p = parts[0].p - vertex_normals(parts[0].p, parts[0].f) * (0.011 * smooth(0.035, 0.015, near) * (parts[0].p[:, 1] < head_y - 0.09))[:, None]
     for extra in spec.get("extra", ()):
         parts.append(extra(P, fix, skel))
     col, nor, texel = atlas(parts, side)
