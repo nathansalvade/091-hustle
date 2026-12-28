@@ -119,6 +119,14 @@ async function station() {
     p.place(540.5, 18.2, -322, 0); g.advance(0.5); ok.push(go('cavalcavia', [[539.5, -327], [540.5, -340]], 17.8));
     // la partenza da dentro l'atrio fino alla piazza
     p.place(236.1, 12.2, -337, 0); g.advance(0.3); ok.push(go('uscita', [[235.75, -329.5], [235.9, -322]], g.height(235.9, -322)));
+    // visuale a ridosso degli archi, in tutte le direzioni: fra la testa e la telecamera non deve mai esserci un muro
+    let tried = 0, through = 0;
+    for (const [x, z] of [[220.2, -330.6], [226, -330.35], [230.3, -330.6], [233.9, -330.4], [237.5, -330.2], [243, -329.9], [250, -329]]) for (let k = 0; k < 18; k++) for (const tilt of [-0.35, 0.12, 0.7]) {
+      p.place(x, 12.12, z, (k * Math.PI) / 9); g.look(tilt); g.advance(0.02);
+      const h = p.pos.clone(); h.y += 1.62; const d = g.eye().sub(h), l = d.length(); tried++;
+      if (l > 0.03 && g.ph.ray(h, d.divideScalar(l), l, p.body) !== null) through++;
+    }
+    log.push(`telecamera agli archi: ${tried} visuali, ${through} oltre un muro`); ok.push(through === 0);
     return { ok: ok.every(Boolean), log };
   });
   await page.close();
@@ -177,8 +185,27 @@ async function places() {
   console.log('== luoghi', res.ok && !errors.length ? 'OK' : 'FALLITO', '\n' + res.log.join('\n'), errors.join('\n'));
   return res.ok && !errors.length;
 }
-const only = process.argv.slice(2), modes = only.length ? only : ['piedi', 'auto', 'stazione', 'luoghi'];
-const ok = await Promise.all(modes.map((m) => (m === 'stazione' ? station() : m === 'luoghi' ? places() : run(m))));
+/** M apre la mappa; Esc la chiude e si continua a giocare; un altro Esc apre la pausa. */
+async function bigMap() {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 700 } }), errors = [];
+  page.setDefaultTimeout(120000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
+  await page.click('#play');
+  const state = (key) => page.evaluate((k) => {
+    const g = window.__gioco; g.input.lock = async () => true; if (k) { window.dispatchEvent(new window.KeyboardEvent('keydown', { code: k })); window.dispatchEvent(new window.KeyboardEvent('keyup', { code: k })); } g.advance(0.01);
+    return `${g.playing ? 'gioco' : 'pausa'}${document.querySelector('#big').hidden ? '' : ' + mappa'}`;
+  }, key);
+  const seen = [], want = ['gioco', 'gioco + mappa', 'gioco', 'gioco + mappa', 'gioco', 'pausa'];
+  for (const k of ['', 'KeyM', 'Escape', 'KeyM', 'KeyM', 'Escape']) seen.push(await state(k));
+  await page.close();
+  const ok = seen.join() === want.join() && !errors.length;
+  console.log('== mappa', ok ? 'OK' : 'FALLITO', '\n' + seen.join(' → '), errors.join('\n'));
+  return ok;
+}
+const only = process.argv.slice(2), modes = only.length ? only : ['piedi', 'auto', 'stazione', 'luoghi', 'mappa'];
+const ok = await Promise.all(modes.map((m) => (m === 'stazione' ? station() : m === 'mappa' ? bigMap() : m === 'luoghi' ? places() : run(m))));
 await browser.close();
 await server.close();
 process.exit(ok.every(Boolean) ? 0 : 1);

@@ -2,9 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Physics } from '../src/game/physics';
-import { Car, grip } from '../src/game/car';
+import { BEAM, beam, Car, grip } from '../src/game/car';
 import { TYPES, type CarType } from '../src/game/carspec';
-import { Skids } from '../src/game/tyres';
+import { Skids, type Trace } from '../src/game/tyres';
 import type { Actions } from '../src/game/input';
 
 const idle: Actions = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
@@ -28,6 +28,21 @@ function scene(type: CarType) {
 }
 
 it('la gomma tiene di piu’ prima di strisciare', () => { expect(grip(0)).toBe(0); expect(grip(0.14)).toBeCloseTo(1); expect(grip(0.6)).toBeLessThan(0.85); });
+
+it('i fari non bruciano il muro davanti al muso', () => {
+  const light = (d: number) => beam(d).power * d ** -1.3; // stesso calo con la distanza della luce in main.ts
+  for (const d of [0.2, 0.5, 1, 3, 8]) expect(light(d)).toBeLessThanOrEqual(light(BEAM) * 1.001);
+  expect(beam(BEAM)).toEqual({ power: 1, angle: 0.52 });
+});
+
+it('la traccia segue un cordolo e un sobbalzo breve non la spezza', () => {
+  const kerb = (x: number) => (x > 2 ? 0.12 : 0), skids = new Skids((x) => kerb(x)), t: Trace = { on: true, p: new THREE.Vector3(), n: new THREE.Vector3(0, 1, 0), skid: 1, half: 0.12 };
+  for (let i = 0; i < 40; i++) { const x = i * 0.12; t.on = i < 16 || i > 22; if (t.on) t.p.set(x, kerb(x), 0); skids.track(t); }
+  const p = skids.mesh.geometry.getAttribute('position'), quads = [...Array(skids.count).keys()].map((q) => [0, 1, 2, 3].map((k) => [p.getX(q * 4 + k), p.getY(q * 4 + k)])).sort((a, b) => a[0][0] - b[0][0]);
+  let end = 0;
+  for (const q of quads) { const x = q.map((v) => v[0]); expect(Math.min(...x)).toBeLessThan(end + 0.01); end = Math.max(end, ...x); for (const [vx, vy] of q) { expect(vy).toBeGreaterThan(kerb(vx)); expect(vy).toBeLessThan(kerb(vx + 0.04) + 0.03); } }
+  expect(end).toBeGreaterThan(4.3);
+});
 
 describe.each(TYPES.map((t) => [t] as const))('%s', (type) => {
   beforeAll(() => RAPIER.init());
