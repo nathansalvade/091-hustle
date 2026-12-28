@@ -46,10 +46,9 @@ export class Signs {
   private readonly quads: THREE.BufferGeometry[] = [];
   private readonly seen = new Map<string, [number, number, number, number]>();
   private x = 2; private y = 2; private row = 0;
-  static readonly N = 2048;
 
-  constructor() {
-    const c = document.createElement('canvas'); c.width = c.height = Signs.N;
+  constructor(private readonly n = 2048) {
+    const c = document.createElement('canvas'); c.width = c.height = n;
     this.g = c.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(c); this.texture.colorSpace = THREE.SRGBColorSpace; this.texture.anisotropy = 8;
   }
@@ -59,13 +58,13 @@ export class Signs {
     let r = this.seen.get(key);
     if (!r) {
       const pw = Math.ceil(w * ppm), ph = Math.ceil(h * ppm);
-      if (this.x + pw + 4 > Signs.N) { this.x = 2; this.y += this.row + 6; this.row = 0; }
-      if (this.y + ph + 4 > Signs.N) throw new Error(`Scritte: spazio finito (${key})`);
+      if (this.x + pw + 4 > this.n) { this.x = 2; this.y += this.row + 6; this.row = 0; }
+      if (this.y + ph + 4 > this.n) throw new Error(`Scritte: spazio finito (${key})`);
       this.g.save(); this.g.translate(this.x, this.y); this.g.beginPath(); this.g.rect(0, 0, pw, ph); this.g.clip(); draw(this.g, pw, ph); this.g.restore();
       r = [this.x, this.y, pw, ph]; this.seen.set(key, r);
       this.x += pw + 6; this.row = Math.max(this.row, ph);
     }
-    this.quads.push(quad(w, h, r[0] / Signs.N, 1 - r[1] / Signs.N, r[2] / Signs.N, r[3] / Signs.N).applyMatrix4(m));
+    this.quads.push(quad(w, h, r[0] / this.n, 1 - r[1] / this.n, r[2] / this.n, r[3] / this.n).applyMatrix4(m));
   }
 
   mesh(material: THREE.Material) { return new THREE.Mesh(mergeGeometries(this.quads), material); }

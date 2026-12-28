@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { cut } from './railway';
+import { cut } from './sites';
 import { SHOPS } from './names';
 
 const STRIDE = 36, CAP = 5000;

@@ -6,6 +6,7 @@ import { solidOf } from './buildings';
 import { roadSigns } from './roadsigns';
 import { WALK_GLSL } from './streets';
 import type { Detail } from './detail';
+import { taken } from './sites';
 
 export const paint = (g: THREE.BufferGeometry, color: number, glow = 0) => {
   const n = g.index ? g.toNonIndexed() : g, c = new THREE.Color(color), k = n.getAttribute('position').count, a = new Float32Array(k * 4);
@@ -58,6 +59,8 @@ export class Props {
   readonly group = new THREE.Group();
   readonly night = { value: 0 };
   readonly lamps: THREE.Vector3[] = [];
+  /** Faretti al coperto, accesi anche di giorno. */
+  readonly under: THREE.Vector3[] = [];
   private readonly spread: { mesh: THREE.InstancedMesh; all: Float32Array; tall: boolean }[] = [];
   private readonly last = new THREE.Vector2(1e9, 0);
   private readonly dusk = { value: 0 };
@@ -99,7 +102,9 @@ export class Props {
 
   build(p: PropsData, map: MapData, lift: (x: number, z: number) => number) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
-    for (const [kind, list] of Object.entries(p.props)) {
+    for (const [kind, all] of Object.entries(p.props)) {
+      const list = all.filter(([x, , z]) => !taken(x, z));
+      if (!list.length) continue;
       const mesh = new THREE.InstancedMesh(mergeGeometries(MODELS[kind]()), this.mat, list.length);
       const panes = kind === 'shelter' ? new THREE.InstancedMesh(PANES(), new THREE.MeshStandardMaterial({ color: 0xbfd3d8, transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }), list.length) : null;
       list.forEach(([x, y0, z, yaw], i) => {
@@ -126,7 +131,7 @@ export class Props {
       g.rotateY(-Math.atan2(b[2] - a[2], b[0] - a[0])); g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + lift + h / 2, (a[2] + b[2]) / 2);
       into.push(g);
     };
-    for (const w of p.walls.filter((k) => !k.p.every(([x, , z]) => x > 429 && x < 438 && z > -353 && z < -333))) for (let i = 1; i < w.p.length; i++) {
+    for (const w of p.walls.filter((k) => !k.p.every(([x, , z]) => x > 429 && x < 438 && z > -353 && z < -333) && !k.p.some(([x, , z]) => taken(x, z)))) for (let i = 1; i < w.p.length; i++) {
       const [a, b] = [w.p[i - 1], w.p[i]], y0 = Math.min(a[1], b[1]) - 0.5, y1 = Math.max(a[1], b[1]) + w.h;
       if (w.k === 'fence' || w.k === 'guard_rail') { seg(a, b, 0.05, 0.05, w.h - 0.05, 0x4a4f52); seg(a, b, 0.04, 0.04, w.h * 0.5, 0x4a4f52); parts.push(cyl(0.03, 0.03, w.h, a[0], a[1], a[2], 0x4a4f52, 0, 6)); }
       else if (w.k === 'hedge') seg(a, b, w.h + 0.6, 0.8, -0.6, 0x3c5a2c);
@@ -183,7 +188,8 @@ export class Props {
     this.night.value = night;
     if (!this.glows.length) this.glow(); // al primo fotogramma ci sono anche i lampioni della stazione
     this.dusk.value = night; for (const o of this.glows) o.visible = night > 0.03;
-    const near = night > 0.05 ? this.lamps.map((l) => [l.distanceToSquared(p), l] as const).sort((a, b) => a[0] - b[0]).slice(0, this.lights.length) : [];
-    this.lights.forEach((l, i) => { l.intensity = near[i] ? 85 * night : 0; if (near[i]) l.position.copy(near[i][1]); });
+    const pick = (list: THREE.Vector3[], power: number, max: number) => list.map((l) => [l.distanceToSquared(p), l, power] as const).filter((k) => k[0] < max * max);
+    const near = [...pick(this.under, 20, 45), ...(night > 0.05 ? pick(this.lamps, 85 * night, 1e4) : [])].sort((a, b) => a[0] - b[0]).slice(0, this.lights.length);
+    this.lights.forEach((l, i) => { l.intensity = near[i]?.[2] ?? 0; if (near[i]) l.position.copy(near[i][1]); });
   }
 }

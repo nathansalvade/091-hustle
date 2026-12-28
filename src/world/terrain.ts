@@ -3,6 +3,7 @@ import { buffer, texture, type WorldMeta } from './data';
 import { HeightMap, HeightTile } from './heights';
 import type { Detail } from './detail';
 import { gradeTile } from './railway';
+import { digTile } from './sites';
 import { WALK_GLSL } from './streets';
 
 const NEAR = 1, FAR = 5; // passo della maglia in metri
@@ -28,6 +29,33 @@ function tileGeometry(t: HeightTile, step: number, index: THREE.BufferAttribute)
   return g;
 }
 
+/**
+ * Soletta sopra gli scavi: la superficie originale del terreno, ritagliata lungo i muri.
+ * I triangoli a cavallo del bordo si dividono fino a circa 12 cm; il resto lo copre lo spessore del parapetto.
+ */
+function lid(t: HeightTile): THREE.BufferGeometry | null {
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], open = t.open!;
+  type P = [number, number, number];
+  const half = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+  const split = (a: P, b: P, c: P, n: P, depth: number) => {
+    const ab = half(a, b), bc = half(b, c), ca = half(c, a), k = [a, b, c, ab, bc, ca].filter((q) => open(q[0], q[2])).length;
+    if (k === 6) return;
+    if (k && depth) { split(a, ab, ca, n, depth - 1); split(ab, b, bc, n, depth - 1); split(ca, bc, c, n, depth - 1); split(ab, bc, ca, n, depth - 1); return; }
+    if (k && open((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)) return;
+    for (const q of [a, b, c]) { pos.push(...q); nor.push(...n); uv.push((q[0] - t.x0) / t.size, (q[2] - t.z0) / t.size); }
+  };
+  for (let r = 0; r < t.size; r++) for (let c = 0; c < t.size; c++) {
+    if (!t.dug(c, r)) continue;
+    const at = (i: number, j: number): P => [t.x0 + c + i, t.upper(c + i, r + j), t.z0 + r + j], [o, e, s, d] = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+    const up = (a: P, b: P, q: P): P => { const n = new THREE.Vector3(...b).sub(new THREE.Vector3(...a)).cross(new THREE.Vector3(...q).sub(new THREE.Vector3(...a))).normalize(); return [n.x, n.y, n.z]; };
+    split(o, s, e, up(o, s, e), 3); split(e, s, d, up(e, s, d), 3);
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  for (const [k, v, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(v, n));
+  return g;
+}
+
 function gridIndex(k: number) {
   const w = k + 3, a = new Uint32Array((w - 1) * (w - 1) * 6);
   let q = 0;
@@ -44,6 +72,8 @@ interface Tile { t: HeightTile; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Mes
 export class Terrain {
   readonly group = new THREE.Group();
   readonly heights: HeightMap;
+  /** Triangoli delle solette sopra gli scavi, in coordinate mondo: servono anche alla fisica e ai soffitti. */
+  readonly lids: Float32Array[] = [];
   private readonly tiles: Tile[] = [];
   private readonly idx = { near: gridIndex(250 / NEAR), far: gridIndex(250 / FAR) };
   private overview!: THREE.Texture;
@@ -57,13 +87,19 @@ export class Terrain {
     [this.overview, this.overviewMask, this.overviewMask2] = await Promise.all([texture('overview.webp'), texture('overview_m.webp', false), texture('overview_n.webp', false)]);
     await Promise.all(tiles.map(async ([ix, iz]) => {
       const t = new HeightTile(ix, iz, tileSize, new Uint16Array(await buffer(`ground/${ix}_${iz}.bin`)));
-      const graded = gradeTile(t);
+      const rail = gradeTile(t), graded = digTile(t) || rail;
       this.heights.add(t);
       const far = tileGeometry(t, FAR, this.idx.far);
       const mesh = new THREE.Mesh(far, this.material(t));
       mesh.receiveShadow = true;
       mesh.renderOrder = 0.5; // dopo case, alberi e auto: il suolo e' il materiale piu' caro e molto resta coperto
       this.group.add(mesh);
+      const cover = t.top && lid(t);
+      if (cover) {
+        const m = new THREE.Mesh(cover, mesh.material);
+        m.castShadow = m.receiveShadow = true; m.renderOrder = 0.5;
+        this.group.add(m); this.lids.push(cover.getAttribute('position').array as Float32Array);
+      }
       this.tiles.push({ t, mesh, far, hi: 0, tex: [], graded });
     }));
   }

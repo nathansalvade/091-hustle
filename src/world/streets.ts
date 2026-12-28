@@ -4,6 +4,7 @@ import type { Detail } from './detail';
 import type { HeightMap } from './heights';
 import type { Physics } from '../game/physics';
 import { grade } from './railway';
+import { bare } from './sites';
 
 const KERB = 0.13; // larghezza del cordolo di granito
 const LIFT_CELLS = 2; // celle per metro della griglia dei rialzi
@@ -58,7 +59,7 @@ export class Streets {
     const out = new Map<string, { p: number[]; k: number[] }>(), S = this.size;
     k.forEach((kind, i) => {
       const q = [...p.subarray(i * 8, i * 8 + 8)], x = (q[0] + q[4]) / 2, z = (q[1] + q[5]) / 2, h = this.heights.at(x, z);
-      if (h === null || grade(x, z, h) !== h) return;
+      if (h === null || grade(x, z, h) !== h || bare(x, z)) return;
       const key = `${Math.floor(x / S)}_${Math.floor(-z / S)}`, t = out.get(key) ?? { p: [], k: [] };
       out.set(key, t); t.p.push(...q); t.k.push(kind);
     });
@@ -95,7 +96,7 @@ export class Streets {
     const l0 = new Uint8Array(raw, at, ns), l1 = new Uint8Array(raw, at + ns, ns), type = new Uint8Array(raw, at + ns * 2, ns);
     const pos: number[] = [], nor: number[] = [], part: number[] = [], out: number[] = [], solid: number[] = [], si: number[] = [];
     const h = (x: number, z: number) => this.heights.at(x, z) ?? 0;
-    const graded = (x: number, z: number) => { const k = h(x, z); return grade(x, z, k) !== k; };
+    const graded = (x: number, z: number) => { const k = h(x, z); return grade(x, z, k) !== k || bare(x, z); };
     const skip = new Uint8Array(nv);
     for (let i = 0; i < nv; i++) {
       const x = x0 + xz[i * 2] / 100, z = z0 + xz[i * 2 + 1] / 100, y = h(x, z);
@@ -108,6 +109,7 @@ export class Streets {
     for (let i = 0; i < ni; i += 3) {
       const [a, b, c] = [idx[i], idx[i + 1], idx[i + 2]];
       if (skip[a] || skip[b] || skip[c]) continue;
+      if (this.heights.tileAt(x0 + 1, z0 + 1)?.top) { const y = [a, b, c].map((v) => pos[v * 3 + 1]); if (Math.max(...y) - Math.min(...y) > 1.1) continue; } // fra strada e Via Rusca c'e' un muro, non una rampa
       out.push(a, b, c); si.push(a, b, c);
       this.mark(grid, n, [a, b, c].map((v) => [xz[v * 2] / 100 * LIFT_CELLS, xz[v * 2 + 1] / 100 * LIFT_CELLS]), (lift[a] + lift[b] + lift[c]) / 3);
     }

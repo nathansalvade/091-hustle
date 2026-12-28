@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { buffer } from './data';
 import { random } from './detail';
 
-export interface Tree { x: number; y: number; z: number; h: number; r: number; kind: number }
+export interface Tree { x: number; y: number; z: number; h: number; r: number; kind: number; /** Cespuglio che non ferma nessuno. */ soft?: boolean }
 /** Specie, nell'ordine scritto da tools/pipeline/trees.py. */
-const enum K { Broad, Conifer, Cypress, Palm, Shrub, Plane, Evergreen, Bloom }
+export const enum K { Broad, Conifer, Cypress, Palm, Shrub, Plane, Evergreen, Bloom }
 const KINDS = 8;
 /** Valore che distingue gli abeti nello shader: i loro rami lunghi non si ridimensionano. */
 const FIR = 0.125;
@@ -174,9 +174,11 @@ export class Trees {
   private last = new THREE.Vector3(1e9, 0, 0);
   private colors: THREE.Color[] = [];
 
-  async load() {
+  /** `sort` corregge la specie o scarta (null) una pianta dei dati; `more` aggiunge quelle dei luoghi modellati. */
+  async load(sort: (t: Tree) => Tree | null = (t) => t, more: Tree[] = []) {
     const f = new Float32Array(await buffer('trees.bin'));
-    for (let i = 0; i < f.length; i += 6) this.list.push({ x: f[i], y: f[i + 1], z: f[i + 2], h: f[i + 3], r: f[i + 4], kind: f[i + 5] });
+    for (let i = 0; i < f.length; i += 6) { const t = sort({ x: f[i], y: f[i + 1], z: f[i + 2], h: f[i + 3], r: f[i + 4], kind: f[i + 5] }); if (t) this.list.push(t); }
+    this.list.push(...more);
     const map = leafTexture();
     const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.75 });
     const wind = this.wind;
