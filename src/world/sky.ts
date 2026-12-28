@@ -17,6 +17,9 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 // Lampioni e fari spenti o fuori portata non illuminano nulla, ma three li calcola lo stesso su ogni pixel: qui si saltano.
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight', 'if ( directLight.visible ) RE_Direct( directLight');
 
+/** Meta' lato del riquadro con le ombre del sole, in metri. */
+const SHADOW = 82;
+
 export class Sky {
   readonly dome: THREE.Mesh;
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -30,6 +33,7 @@ export class Sky {
   private rt?: THREE.WebGLRenderTarget;
   private lastEnv = -99;
 
+  private readonly focus = new THREE.Vector3(); private readonly ahead = new THREE.Vector3();
   constructor(private readonly renderer: THREE.WebGLRenderer, private readonly scene: THREE.Scene, shadow: number) {
     this.u = {
       uSun: { value: this.dir }, uNight: { value: 0 }, uWarm: { value: 0 }, uTime: { value: 0 },
@@ -77,18 +81,20 @@ export class Sky {
       s.shadow.map?.dispose();
       s.shadow.map = null;
       s.shadow.mapSize.set(size, size);
-      const r = 110;
+      const r = SHADOW;
       Object.assign(s.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 });
       s.shadow.camera.updateProjectionMatrix();
       s.shadow.bias = -0.0004;
-      s.shadow.normalBias = 0.09;
+      s.shadow.normalBias = Math.max(0.06, (2 * r / size) * 1.15); // poco piu' di un texel: meno lascia righe sui muri radenti al sole
     }
   }
 
   /** Aggiunge al riflesso ambientale le montagne vere, cosi' il lago le rispecchia. */
   addToReflections(o: THREE.Object3D) { this.envScene.add(o); }
 
-  update(hour: number, focus: THREE.Vector3, seconds: number) {
+  update(hour: number, at: THREE.Vector3, look: THREE.Vector3, seconds: number) {
+    // le ombre servono soprattutto davanti a chi guarda: il riquadro si sposta in avanti e puo' essere piu' piccolo e nitido
+    const flat = Math.hypot(look.x, look.z), focus = this.focus.copy(at).addScaledVector(this.ahead.set(look.x, 0, look.z), flat > 0.01 ? (SHADOW * 0.55) / Math.max(flat, 0.3) : 0);
     sunDirection(hour, this.dir);
     const y = this.dir.y;
     this.night = 1 - smooth(-0.14, 0.05, y);

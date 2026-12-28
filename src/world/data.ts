@@ -41,6 +41,23 @@ export const buffer = async (p: string): Promise<ArrayBuffer> => (await get(p)).
 let anisotropy = 8;
 export const setAnisotropy = (n: number) => { anisotropy = n; };
 
+/**
+ * Libera la copia in memoria delle maglie fisse appena la scheda grafica ha la sua: nessuno le rilegge.
+ * Le istanze restano, perche' cambiano mentre ci si muove.
+ */
+export function release(root: THREE.Object3D) {
+  const free = function (this: { array: unknown }) { this.array = null; };
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (o as THREE.InstancedMesh).isInstancedMesh) return;
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere(); // gli spicchi dello sfondo hanno gia' la loro
+    for (const a of [...Object.values(m.geometry.attributes), m.geometry.index]) {
+      if (!a) continue;
+      if ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) (a as THREE.InterleavedBufferAttribute).data.onUpload(free); else (a as THREE.BufferAttribute).onUpload(free);
+    }
+  });
+}
+
 /** Texture con la riga 0 a nord: v cresce verso sud, come l'asse z del mondo. */
 export async function texture(p: string, srgb = true): Promise<THREE.Texture> {
   const bitmap = await createImageBitmap(await (await get(p)).blob(), { colorSpaceConversion: 'none' });

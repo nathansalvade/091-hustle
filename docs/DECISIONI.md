@@ -22,6 +22,8 @@
 | WebGLRenderer senza post-processing | Più fluido su portatili con grafica integrata |
 | Terreno, sfondo e cielo disegnati per ultimi | Sono i materiali più cari e in città restano in gran parte coperti |
 | Risoluzione adattiva (`pace.ts`) | Su computer lenti calano i pixel, non i dettagli; risale dopo due minuti fluidi |
+| Ombre in un riquadro di 164 m spostato in avanti | Più nitide a parità di costo; dietro la telecamera non servono |
+| Maglie fisse liberate dalla memoria dopo il passaggio alla scheda grafica | Circa 50 MB in meno; se il contesto grafico si perde, la pagina si ricarica |
 | Auto in sosta istanziate, vere solo quando si sale | Centinaia di auto con poche chiamate di disegno |
 | Rapier, veicolo a raggi | Guida stabile e semplice |
 | Aderenza delle gomme calcolata in `car.ts`, a Rapier restano le sospensioni | Il modello di Rapier non distingue gomma che rotola e gomma che striscia: senza, niente derapata controllabile |

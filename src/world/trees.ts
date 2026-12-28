@@ -139,11 +139,11 @@ function model(kind: K, lod: number): THREE.BufferGeometry {
   if (kind === K.Broad) { const bark = [0.115, 0.092, 0.07]; b.trunk(0.55, 0.05, 0.028, seg, bark); limbs(6, 0.26, 0.5, 0.42, 0.022, bark); crown(n(62), lod ? 4 : 6, 0.155, dome(0.24), { loose: 0.17 }); }
   else if (kind === K.Plane) { const bark = [0.33, 0.31, 0.24]; b.trunk(0.52, 0.062, 0.036, seg, bark); limbs(7, 0.28, 0.48, 0.55, 0.026, bark); crown(n(66), lod ? 4 : 6, 0.15, dome(0.30, 0.8), { loose: 0.2 }); }
   else if (kind === K.Evergreen) { const bark = [0.13, 0.115, 0.10]; b.trunk(0.45, 0.055, 0.04, seg, bark); limbs(4, 0.18, 0.3, 0.3, 0.024, bark); crown(n(70), lod ? 4 : 6, 0.145, dome(0.16, 1.05), { tile: 3, loose: 0.14, core: 0.75 }); }
-  else if (kind === K.Conifer) { // palchi di rami che calano verso l'esterno
+  else if (kind === K.Conifer) { // palchi di rami che calano verso l'esterno; i primi sono potati, come lungo le strade
     b.trunk(0.95, 0.055, 0.006, seg, [0.13, 0.095, 0.07]);
     const tiers = [19, 11, 6][lod], ring = [6, 5, 4][lod];
     for (let i = 0; i < tiers; i++) for (let k = 0; k < ring; k++) {
-      const t = (i + (k / ring) * 0.8) / tiers, y = 0.15 + 0.81 * t, l = ((1 - t) ** 0.85 * 0.8 + 0.07) * (0.82 + r() * 0.3), a = (k / ring) * 6.283 + i * 1.9 + r() * 0.35, drop = 0.055 * (1 - t) + 0.01;
+      const t = (i + (k / ring) * 0.8) / tiers, y = 0.27 + 0.69 * t, l = ((1 - t) ** 0.85 * 0.8 + 0.07) * (0.82 + r() * 0.3), a = (k / ring) * 6.283 + i * 1.9 + r() * 0.35, drop = 0.055 * (1 - t) + 0.01;
       const d = v().set(Math.cos(a), 0, Math.sin(a)), side = v().set(-d.z, 0, d.x), half = d.clone().multiplyScalar(l / 2); half.y = -drop;
       const o = v().set(0, y, 0).add(half), light = v().set(d.x, 0.55, d.z).normalize(), shade = 0.62 + 0.3 * t + r() * 0.16;
       b.quad(o, half, side.clone().multiplyScalar(l * [0.42, 0.5, 0.62][lod]).add(v().set(0, 0.012, 0)), light, 1, shade);

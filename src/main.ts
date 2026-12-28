@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { json, setAnisotropy, type MapData, type PropsData, type WorldMeta } from './world/data';
+import { json, release, setAnisotropy, type MapData, type PropsData, type WorldMeta } from './world/data';
 import { makeDetail } from './world/detail';
 import { Terrain } from './world/terrain';
 import { Sky } from './world/sky';
@@ -62,13 +62,13 @@ async function main() {
   const terrain = new Terrain(meta, detail);
   await step(terrain.load());
   const buildings = new Buildings(meta, detail, terrain.overviewTexture);
-  await step(buildings.load(), 0.2);
-  const far = await step(buildings.loadFar());
-  const trees = new Trees();
-  await step(trees.load());
-  const props = new Props(ph, detail);
-  const streets = new Streets(meta, terrain.heights, detail, ph);
-  await step(streets.load());
+  const trees = new Trees(), props = new Props(ph, detail), streets = new Streets(meta, terrain.heights, detail, ph);
+  // letture e decodifiche partono insieme: mentre una aspetta il disco, le altre lavorano
+  const loads = [buildings.load(), buildings.loadFar(), trees.load(), streets.load()] as const;
+  for (const l of loads) l.catch(() => undefined); // l'errore arriva comunque all'attesa qui sotto
+  await step(loads[0], 0.2);
+  const far = await step(loads[1]);
+  await step(loads[2]); await step(loads[3]);
   props.build(propsData, map, (x, z) => streets.lift(x, z));
   const station = await step(new Station(detail, ph), 0.04);
   props.lamps.push(...station.lamps);
@@ -79,12 +79,15 @@ async function main() {
   for (const m of far.children as THREE.Mesh[]) if (m.name === 'near' || m.name === 'horizon') { const c = new THREE.Mesh(m.geometry, m.material); c.position.copy(m.position); c.scale.copy(m.scale); sky.addToReflections(c); }
 
   terrain.heights.all().forEach((t) => ph.heightfield(t));
-  buildings.solids.forEach((s) => ph.mesh(s));
+  buildings.solids.splice(0).forEach((s) => ph.mesh(s));
+  for (const g of [streets.group, buildings.group, far, station.group]) release(g);
+  canvas.addEventListener('webglcontextrestored', () => location.reload()); // le maglie liberate si possono solo ricaricare
   for (const t of trees.list) ph.cylinder(t.x, t.y - 0.5, t.z, t.kind === 4 || t.kind === 7 ? 0.3 : Math.min(0.5, Math.max(0.14, t.r * 0.05)), t.kind === 4 || t.kind === 7 ? t.h + 0.5 : 4);
   const { area: a, origin: o } = meta, W = a.eMin - o.e + 1, E = a.eMax - o.e - 1, N = -(a.nMax - o.n) + 1, S = -(a.nMin - o.n) - 1;
   ph.wall([W, N], [E, N], -20, 260, 1); ph.wall([W, S], [E, S], -20, 260, 1); ph.wall([W, N], [W, S], -20, 260, 1); ph.wall([E, N], [E, S], -20, 260, 1);
 
   const height = (x: number, z: number) => streets.floor(x, z);
+  const gaze = new THREE.Vector3(), rest = new THREE.Vector3();
   const slope = (x: number, z: number) => new THREE.Vector3(height(x - 1, z) - height(x + 1, z), 2, height(x, z - 1) - height(x, z + 1)).normalize();
   const player = new Player(ph);
   scene.add(player.model.g);
@@ -267,7 +270,7 @@ async function main() {
     const c = view.override ? view.override.eye : focus;
     const lens = view.override?.fov ?? 62;
     if (camera.fov !== lens) { camera.fov = lens; camera.updateProjectionMatrix(); }
-    sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, elapsed);
+    sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked);
     buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
     props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); buildings.cull(c.x, c.z);

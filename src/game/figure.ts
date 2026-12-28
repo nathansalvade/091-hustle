@@ -189,6 +189,10 @@ function shoe(k: number) {
   return mergeGeometries(parts)!.translate(x, 0, 0.012);
 }
 
+/** Testa e capelli costano mezzo secondo di calcolo: chi cammina e chi guida usano le stesse forme. */
+const SHAPES = new Map<string, THREE.BufferGeometry>();
+const once = (key: string, make: () => THREE.BufferGeometry) => { let g = SHAPES.get(key); if (!g) SHAPES.set(key, g = make()); return g; };
+
 export class Figure {
   private readonly close: THREE.Object3D[] = [];
   private readonly away: THREE.Object3D[] = [];
@@ -202,7 +206,7 @@ export class Figure {
     g.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(NAMES.map((n) => b[n]));
     const cloth = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); o.bind(skeleton, new THREE.Matrix4()); return o; };
-    const fixed = (n: Name, geo: THREE.BufferGeometry, m: THREE.Material, cast = true) => { const p = at(n); const o = new THREE.Mesh(geo.translate(-p.x, -p.y, -p.z), m); o.castShadow = cast; o.receiveShadow = true; b[n].add(o); return o; };
+    const fixed = (n: Name, geo: THREE.BufferGeometry, m: THREE.Material, cast = true) => { const p = at(n); if (!geo.userData.placed) { geo.translate(-p.x, -p.y, -p.z); geo.userData.placed = true; } const o = new THREE.Mesh(geo, m); o.castShadow = cast; o.receiveShadow = true; b[n].add(o); return o; };
 
     // maglietta aderente: spalle larghe, petto pieno, pieghe in vita
     const folds = (a: number, y: number, k: number) => 1 + k * (Math.sin(y * 105 + Math.sin(a * 2) * 2.2) * 0.6 + Math.sin(y * 61 + a * 3) * 0.4);
@@ -224,11 +228,11 @@ export class Figure {
     // girocollo a coste, collo robusto e testa
     cloth(rig(new THREE.TorusGeometry(0.0785, 0.006, 12, 56).scale(1.03, 0.98, 1.7).rotateX(Math.PI / 2 - 0.17).translate(0, 1.477, 0.016), [['chest', 9, 0]]), F.rib);
     // testa e capelli in due versioni: quella fitta serve solo a pochi passi dal viso
-    const fine = cloth(headGeometry(true), M), light = cloth(headGeometry(false), M); fine.castShadow = false; this.close.push(fine); this.away.push(light); fixed('head', mergeGeometries(face())!, M);
+    const fine = cloth(once('testa', () => headGeometry(true)), M), light = cloth(once('testa da lontano', () => headGeometry(false)), M); fine.castShadow = false; this.close.push(fine); this.away.push(light); fixed('head', once('viso', () => mergeGeometries(face())!), M);
     const strands = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
     // le ciocche prendono la luce allo stesso modo sui due lati
     strands.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
-    this.close.push(fixed('head', hair(true), strands, false)); this.away.push(fixed('head', hair(false), strands, false));
+    this.close.push(fixed('head', once('capelli', () => hair(true)), strands, false)); this.away.push(fixed('head', once('capelli da lontano', () => hair(false)), strands, false));
     this.detail(9);
   }
 
