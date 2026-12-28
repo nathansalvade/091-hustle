@@ -84,7 +84,7 @@ export class Sky {
       const r = SHADOW;
       Object.assign(s.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 });
       s.shadow.camera.updateProjectionMatrix();
-      s.shadow.bias = -0.0004;
+      s.shadow.bias = -0.00006; // sui 900 m di profondita' sono 5 cm: con 36 le ombre si staccavano dai piedi
       s.shadow.normalBias = Math.max(0.06, (2 * r / size) * 1.15); // poco piu' di un texel: meno lascia righe sui muri radenti al sole
     }
   }

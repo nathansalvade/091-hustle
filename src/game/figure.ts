@@ -233,6 +233,8 @@ export class Figure {
     // le ciocche prendono la luce allo stesso modo sui due lati
     strands.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
     this.close.push(fixed('head', once('capelli', () => hair(true)), strands, false)); this.away.push(fixed('head', once('capelli da lontano', () => hair(false)), strands, false));
+    // ombra dalle facce verso il sole: con quelle opposte, le suole, il contatto col suolo si perde
+    g.traverse((o) => { if (o instanceof THREE.Mesh && o.castShadow) (o.material as THREE.Material).shadowSide = THREE.DoubleSide; });
     this.detail(9);
   }
 
