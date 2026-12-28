@@ -1,6 +1,6 @@
 ---
 name: pubblica
-description: Pubblica una nuova versione di Locarno 3D fino alla pagina Releases di GitHub. Da usare quando l'utente scrive «Pubblica la versione», «pubblica la 0.1.3» o simili.
+description: Pubblica una nuova versione di 091-HUSTLE fino alla pagina Releases di GitHub. Da usare quando l'utente scrive «Pubblica la versione», «pubblica la 0.1.3» o simili.
 ---
 
 # Pubblica la versione

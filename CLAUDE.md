@@ -1,4 +1,4 @@
-# Locarno 3D
+# 091-HUSTLE
 
 Gioco in Three.js, Rapier ed Electron. Si risponde e si documenta in italiano. Decisioni in `docs/DECISIONI.md`, comandi nel `README.md`.
 

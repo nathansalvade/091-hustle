@@ -56,7 +56,7 @@ export class Menu {
     const item = (attr: string, label: string, about: string) => `<li><button ${attr} data-info="${about}">${label}</button></li>`;
     document.body.insertAdjacentHTML('beforeend', `
       <main id="menu">
-        <header><h1>Locarno</h1><p id="sub">Dal vero, a piedi e in auto</p><p id="where"></p></header>
+        <header><h1>091-Hustle</h1><p id="sub">Locarno dal vero, a piedi e in auto</p><p id="where"></p></header>
         <nav aria-label="Menu"><ul>
           ${item('id="play" disabled', 'Caricamento', 'Si parte da Piazza Stazione, davanti alla stazione')}
           ${item('data-tab="controls"', 'Comandi', 'Tastiera, mouse e gamepad')}

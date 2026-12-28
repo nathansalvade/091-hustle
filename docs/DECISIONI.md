@@ -60,6 +60,7 @@
 | Passanti senza corpo fisico | Si scansano da auto, giocatore e altri passanti con regole di distanza: decine di capsule cinematiche costerebbero di più e potrebbero incastrare chi gioca |
 | Persone e animali compaiono solo fuori vista, entro 105 m | Bastano 14–40 figure per una città che sembra abitata |
 | Autobus fermi solo su carreggiate di almeno 9 m | Sulle vie da 6 m chiudevano il passaggio: il bot restava bloccato in Via Luini |
+| Dalla 0.2.4 il gioco si chiama 091-HUSTLE (prima Locarno 3D). Restano `ch.locarno3d.gioco`, `locarno3d` come nome del pacchetto e la cartella dati `Locarno 3D` | Richiesta di chi possiede il progetto. Gli identificativi interni non si vedono: cambiarli creerebbe una seconda installazione su Windows e farebbe perdere le impostazioni |
 | Nessun traffico di auto guidate dal gioco | Sensi unici e precedenze non sono applicati: si muovono pedoni e ciclisti, le auto restano in sosta |
 
 ## Controllo dell'allineamento
