@@ -1,7 +1,7 @@
 {
   "name": "locarno3d",
   "productName": "Locarno 3D",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Gioco 3D ambientato nella vera Locarno, costruito su dati geografici aperti",
   "author": "nathansalvade",
   "private": true,

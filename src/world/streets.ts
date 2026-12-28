@@ -10,15 +10,16 @@ const LIFT_CELLS = 2; // celle per metro della griglia dei rialzi
 
 /** Marciapiede chiaro di asfalto fine: lo stesso codice serve al terreno da lontano e alla maglia da vicino. */
 export const WALK_GLSL = `
-  vec3 walkColor(vec2 p, sampler2D road, sampler2D grain, float near){
-    vec4 a=texture2D(road,p*.19), b=texture2D(grain,p*.031);
+  // le derivate arrivano da fuori: cosi' si puo' leggere la trama solo dove serve
+  vec3 walkColor(vec2 p, vec2 dx, vec2 dy, sampler2D road, sampler2D grain, float near){
+    vec4 a=textureGrad(road,p*.19,dx*.19,dy*.19), b=textureGrad(grain,p*.031,dx*.031,dy*.031);
     float seam=smoothstep(.985,1.,abs(fract((p.x*.94+p.y*.34)/3.1)*2.-1.))*near;
     return vec3(.215,.208,.196)*mix(1.,.55+a.r*.9,.75*near)*(.80+.42*b.a)*(1.-.35*a.g*near)*(1.-.18*seam); }
   // Muro di sostegno a conci per le scarpate troppo ripide per un pavimento, proiettato di lato perche' la trama non si stiri.
   vec3 wallStone(vec3 w, vec3 n, sampler2D road, float worn){
     vec2 u=vec2(abs(n.x)>abs(n.z)?w.z:w.x,w.y), c=vec2(u.x/.62+.5*mod(floor(u.y/.3),2.),u.y/.3), f=abs(fract(c)-.5), id=floor(c); float h=fract(sin(dot(id,vec2(12.9898,78.233)))*43758.5453), e=max(fwidth(u.y)/.3,.02);
     float joint=max(smoothstep(.47-e,.5,f.y),smoothstep(.485-e,.5,f.x))*(1.-smoothstep(.3,.8,e));
-    return vec3(.30,.285,.26)*(.78+.4*h)*(.75+.5*texture2D(road,u*.31).r)*(1.-.5*joint)*(.85+.3*worn); }`;
+    return vec3(.30,.285,.26)*(.78+.4*h)*(.75+.5*textureLod(road,u*.31,2.).r)*(1.-.5*joint)*(.85+.3*worn); }`;
 
 /** Marciapiedi rialzati con cordolo e segnaletica orizzontale, posati sulle quote del terreno. */
 export class Streets {
@@ -150,7 +151,7 @@ export class Streets {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vQ; varying vec3 vW; uniform sampler2D uRoad,uGrain; ${WALK_GLSL}`)
         .replace('#include <color_fragment>', `
           float near=1.-smoothstep(20.,90.,length(vW-cameraPosition));
-          vec3 slab=walkColor(vW.xz,uRoad,uGrain,near), wn=inverseTransformDirection(normalize(vNormal),viewMatrix);
+          vec3 slab=walkColor(vW.xz,dFdx(vW.xz),dFdy(vW.xz),uRoad,uGrain,near), wn=inverseTransformDirection(normalize(vNormal),viewMatrix);
           if(wn.y<.8) slab=mix(wallStone(vW,wn,uRoad,.5),slab,smoothstep(.62,.8,wn.y));
           // granito a conci da un metro; il bordo verso i prati e' di cemento
           vec4 gr=texture2D(uRoad,vec2(vQ.y*.45,vW.y*.5+dot(vW.xz,vec2(.31,.17)))); float id=fract(sin(floor(vQ.y)*12.9898)*43758.5453), joint=smoothstep(.965,.995,abs(fract(vQ.y)*2.-1.))*near;

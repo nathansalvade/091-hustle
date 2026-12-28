@@ -6,7 +6,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const level = process.argv[2] ?? 'media';
 const server = await preview({ preview: { port: 0, open: false }, logLevel: 'error' });
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
-const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
 page.on('pageerror', (e) => console.log('ERRORE', e.message));
 const t0 = Date.now();
 await page.goto(`${server.resolvedUrls.local[0]}?manuale=1`);
@@ -21,9 +21,12 @@ const out = await page.evaluate(async ([places, level]) => {
     g.view.override = { eye: new V(x, g.height(x, z) + 1.7, z), at: new V(ax, g.height(ax, az) + 4, az) }; g.hour = 10.5;
     g.draw(); while (g.terrain.pending) await new Promise((k) => setTimeout(k, 60)); g.draw();
     const all = { calls: r.info.render.calls, tri: r.info.render.triangles }, parts = {};
-    for (const o of g.scene.children) { if (!o.visible || o.isLight || o.isCamera) continue; o.visible = false; g.draw(); const d = [all.calls - r.info.render.calls, Math.round((all.tri - r.info.render.triangles) / 1000)]; o.visible = true; if (d[1] > 5 || d[0] > 3) parts[o.name || o.type + o.id] = d; }
-    const gl = r.getContext(), px = new Uint8Array(4), t = performance.now(); for (let i = 0; i < 2; i++) { g.draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-    rows.push({ name, ...all, ms: Math.round((performance.now() - t) / 2), parts });
+    const gl = r.getContext(), px = new Uint8Array(4), time = () => { const t = performance.now(); for (let i = 0; i < 2; i++) { g.draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t) / 2; };
+    time(); const ms = time();
+    // quanto pesa ogni parte: chiamate, migliaia di triangoli, millisecondi risparmiati togliendola
+    for (const o of g.scene.children) { if (!o.visible || o.isLight || o.isCamera) continue; o.visible = false; const t = time(), d = [all.calls - r.info.render.calls, Math.round((all.tri - r.info.render.triangles) / 1000), Math.round(ms - t)]; o.visible = true; if (d[1] > 5 || d[0] > 3) parts[o.name || o.type + o.id] = d; }
+    r.shadowMap.autoUpdate = false; parts.ombre = [0, 0, Math.round(ms - time())]; r.shadowMap.autoUpdate = true;
+    rows.push({ name, ...all, ms: Math.round(ms), parts });
   }
   return { rows, mem: r.info.memory, heap: Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6) };
 }, [Object.fromEntries(Object.entries(PLACES).filter(([k]) => !only || only.includes(k))), level]);

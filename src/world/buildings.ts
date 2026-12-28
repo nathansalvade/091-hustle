@@ -34,7 +34,7 @@ function sectors(m: THREE.Mesh, n = 12): THREE.Mesh[] {
     // il volume di ogni spicchio e' il suo, non quello dei vertici condivisi
     for (const i of k) box.expandByPoint(v.fromBufferAttribute(p, i));
     o.boundingBox = box; o.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    const s = new THREE.Mesh(o, m.material); s.name = m.name; s.position.copy(m.position); s.scale.copy(m.scale); s.quaternion.copy(m.quaternion);
+    const s = new THREE.Mesh(o, m.material); s.name = m.name; s.renderOrder = 0.7; s.position.copy(m.position); s.scale.copy(m.scale); s.quaternion.copy(m.quaternion);
     return s;
   });
 }

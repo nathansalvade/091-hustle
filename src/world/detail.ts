@@ -33,7 +33,7 @@ function data(n: number, a: Uint8Array) {
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
-  t.anisotropy = 8;
+  t.anisotropy = 4;
   t.needsUpdate = true;
   return t;
 }
@@ -85,7 +85,7 @@ function turfTexture() {
     wrap(r() * n, r() * n, 30, (x, y) => { g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + r() * 4, y + Math.sin(a) * l * 0.5, x + Math.cos(a + 0.4) * l, y + Math.sin(a + 0.4) * l); g.stroke(); });
   }
   for (let i = 0; i < 26; i++) wrap(r() * n, r() * n, 6, (x, y) => { g.fillStyle = '#eceadd'; g.beginPath(); g.arc(x, y, 3.2, 0, 7); g.fill(); g.fillStyle = '#d3a92e'; g.beginPath(); g.arc(x, y, 1.3, 0, 7); g.fill(); });
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
 

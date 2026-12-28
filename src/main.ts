@@ -15,6 +15,7 @@ import { Player } from './game/player';
 import { Car } from './game/car';
 import { Dials, RIDE } from './game/carmodel';
 import { CARS, type CarType } from './game/carspec';
+import { Pace } from './game/pace';
 import { Parked } from './game/parked';
 import { Figure } from './game/figure';
 import { sit } from './game/gait';
@@ -40,7 +41,7 @@ const CAR_DISTANCE = 7;
 const REACH = 3.6;
 
 async function main() {
-  const canvas = document.querySelector<HTMLCanvasElement>('#view')!, hud = new Hud(), menu = new Menu(), veil = new Dissolve(canvas), tour = new Tour(), sound = new Sound();
+  const canvas = document.querySelector<HTMLCanvasElement>('#view')!, hud = new Hud(), menu = new Menu(), pace = new Pace(), veil = new Dissolve(canvas), tour = new Tour(), sound = new Sound();
   let q = QUALITY[menu.settings.quality], still = 0; // fotogrammi ancora da disegnare in pausa
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false });
   renderer.shadowMap.enabled = true;
@@ -49,7 +50,7 @@ async function main() {
   renderer.toneMappingExposure = 0.8;
   setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.12, 30000);
-  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); still = 3; };
+  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, q.ratio) * pace.scale); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); still = 3; };
   addEventListener('resize', resize);
   resize();
 
@@ -106,6 +107,7 @@ async function main() {
   const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
   const apply = (s: Settings) => {
+    if (q !== QUALITY[s.quality]) pace.reset();
     q = QUALITY[s.quality]; input.sensitivity = s.sensitivity; sound.setVolume(s.volume); tour.calm = s.calm;
     sky.setShadow(q.shadow); resize(); trees.update(focus, q.trees[0], q.trees[1], true);
   };
@@ -282,7 +284,8 @@ async function main() {
   if (navigator.userAgent.includes('Electron')) sound.start(); else for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => sound.start(), { once: true });
 
   const auto = !new URLSearchParams(location.search).has('manuale');
-  const loop = (now: number) => { const dt = Math.min(0.1, (now - last) / 1000); last = now; update(dt);
+  const loop = (now: number) => { const real = (now - last) / 1000, dt = Math.min(0.1, real); last = now; update(dt);
+    if (playing && pace.frame(real)) resize();
     // in pausa la scena e' ferma: si ridisegna solo se cambia qualcosa
     if (playing || opening || still > 0 || terrain.pending) { if (terrain.pending) still = 2; else still--; draw(playing || opening ? dt : 0); }
     if (opening && tour.due && !veil.busy) { veil.start(() => terrain.pending, menu.settings.calm ? 0.01 : 1.8); tour.next(); }

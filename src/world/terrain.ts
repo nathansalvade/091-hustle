@@ -62,6 +62,7 @@ export class Terrain {
       const far = tileGeometry(t, FAR, this.idx.far);
       const mesh = new THREE.Mesh(far, this.material(t));
       mesh.receiveShadow = true;
+      mesh.renderOrder = 0.5; // dopo case, alberi e auto: il suolo e' il materiale piu' caro e molto resta coperto
       this.group.add(mesh);
       this.tiles.push({ t, mesh, far, hi: 0, tex: [], graded });
     }));
@@ -97,13 +98,15 @@ export class Terrain {
         // cortili e piazzali: asfalto vecchio e cemento, col colore vero dell'ortofoto
         vec3 col=mix(tint,vec3(lum),.25)*mix(1.,.55+r1.r*.95,.7*gF)*(.82+.34*r2.b)*(1.-.35*r1.g*gF)*.66;
         float wT=smoothstep(-px-.05,px+.05,A.b+(g1.b-.45)*.5*gF); gTurf=wT;
-        vec3 turf=texture2D(uTurf,vW.xz*.34).rgb, turf2=texture2D(uTurf,vW.zx*.113+.2).rgb;
-        col=mix(col,tint*mix(vec3(1.),turf*turf2*vec3(16.,11.,26.),.78*gF+.10*mid)*(.70+.5*g3.a)*.95,wT);
+        // le trame costano: ognuna si legge solo dove quel materiale c'e' davvero
+        vec2 dx=dFdx(vW.xz), dy=dFdy(vW.xz);
+        if(wT>0.){ vec3 turf=textureGrad(uTurf,vW.xz*.34,dx*.34,dy*.34).rgb, turf2=textureGrad(uTurf,vW.zx*.113+.2,dx.yx*.113,dy.yx*.113).rgb;
+        col=mix(col,tint*mix(vec3(1.),turf*turf2*vec3(16.,11.,26.),.78*gF+.10*mid)*(.70+.5*g3.a)*.95,wT); }
         float wP=smoothstep(-px,px,B.g);
         col=mix(col,mix(tint,vec3(lum),.35)*mix(1.,.6+r1.r*.85,.7*gF)*(.86+.26*r2.b)*.74,wP);
         gStone=smoothstep(-px,px,A.g);
-        col=mix(col,tint*mix(1.,texture2D(uGrain,vW.xz*.36).g*1.9,.85*gF)*macro*.74,gStone);
-        col=mix(col,walkColor(vW.xz,uRoad,uGrain,gF),smoothstep(-px,px,B.r));
+        if(gStone>0.) col=mix(col,tint*mix(1.,textureGrad(uGrain,vW.xz*.36,dx*.36,dy*.36).g*1.9,.85*gF)*macro*.74,gStone);
+        float wW=smoothstep(-px,px,B.r); if(wW>0.) col=mix(col,walkColor(vW.xz,dx,dy,uRoad,uGrain,gF),wW);
         // asfalto: tinta neutra, chiazze, crepe sigillate, sporco lungo i bordi
         float wA=smoothstep(-px,px,A.r); vec3 asp=mix(vec3(lum),tint,.35)*.62;
         asp*=mix(1.,.52+r1.r,.8*gF)*(.80+.40*r2.b)*(.90+.2*g3.a)*(1.-.55*r1.g*mix(.35,1.,g3.a)*mid);
@@ -116,8 +119,8 @@ export class Terrain {
         col*=mix(.66,1.,smoothstep(-.1,1.5,-B.b));
         diffuseColor.rgb*=col;`)
         .replace('#include <normal_fragment_maps>', `
-        vec3 sn=texture2D(uStoneN,vW.xz*.36).xyz*2.-1.;
-        normal=normalize(normal+(viewMatrix*vec4(sn.x,0.,sn.y,0.)).xyz*gStone*gF*.8+(viewMatrix*vec4(g1.b-.45,0.,g1.r-.55,0.)).xyz*gTurf*gF*.9);`);
+        if(gF>0.&&gStone+gTurf>0.){ vec3 sn=textureGrad(uStoneN,vW.xz*.36,dx*.36,dy*.36).xyz*2.-1.;
+        normal=normalize(normal+(viewMatrix*vec4(sn.x,0.,sn.y,0.)).xyz*gStone*gF*.8+(viewMatrix*vec4(g1.b-.45,0.,g1.r-.55,0.)).xyz*gTurf*gF*.9); }`);
     };
     return m;
   }

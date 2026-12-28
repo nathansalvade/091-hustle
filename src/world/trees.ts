@@ -182,16 +182,20 @@ export class Trees {
     const wind = this.wind;
     mat.onBeforeCompile = (s) => {
       s.uniforms.uT = wind; Object.assign(s.uniforms, this.clear);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; attribute vec3 aCtr; attribute float aLow; varying vec4 vC; varying float vSee; uniform vec3 uEye,uCar; uniform float uT,uClear;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; attribute vec3 aCtr; attribute float aLow; varying vec4 vC; varying float vSee; varying vec3 vB; uniform vec3 uEye,uCar; uniform float uT,uClear;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vC=aCol; ${UNSTRETCH} float ph=instanceMatrix[3].x*.13+instanceMatrix[3].z*.17;
+          vC=aCol; vB=vec3(position.xz*length(instanceMatrix[0].xyz),position.y*length(instanceMatrix[1].xyz)); ${UNSTRETCH} float ph=instanceMatrix[3].x*.13+instanceMatrix[3].z*.17;
           transformed.xz+=aCol.a*position.y*vec2(sin(uT*1.1+ph+position.y*3.),cos(uT*.9+ph))*.022; ${CLEAR}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vC; varying float vSee;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vC; varying float vSee; varying vec3 vB;
+        float bh(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+        float bn(vec2 p){ vec2 i=floor(p), f=fract(p); f*=f*(3.-2.*f); return mix(mix(bh(i),bh(i+vec2(1.,0.)),f.x),mix(bh(i+vec2(0.,1.)),bh(i+1.),f.x),f.y); }`)
         // retino ordinato: trasparenza senza ordinare migliaia di foglie
         .replace('#include <map_fragment>', `if(vSee>.001&&fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))<vSee*1.02) discard; if(vC.a>.5){ vec4 t=texture2D(map,vMapUv);
           // una fronda vista di taglio sarebbe una lama: si dirada; da lontano la trasparenza media cala e va compensata
           vec3 fn=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition))); float side=abs(dot(fn,normalize(vViewPosition))), lod=max(0.,log2(max(length(dFdx(vMapUv)),length(dFdy(vMapUv)))*512.));
-          t.a*=(1.+lod*.22)*smoothstep(.05,.42,side); diffuseColor*=vec4(t.rgb*vC.rgb,t.a); } else diffuseColor=vec4(vC.rgb,1.);`)
+          t.a*=(1.+lod*.22)*smoothstep(.05,.42,side); diffuseColor*=vec4(t.rgb*vC.rgb,t.a); } else { // corteccia: solchi lungo il fusto, chiazze chiare sui platani
+            float turn=atan(vB.y,vB.x)*3., far=smoothstep(12.,45.,length(vViewPosition)), groove=bn(vec2(turn*4.,vB.z*2.2))*.6+bn(vec2(turn*9.,vB.z*7.))*.4, patch_=smoothstep(.5,.6,bn(vec2(turn*1.3,vB.z*2.6)+7.));
+            float pale=step(.25,vC.r); diffuseColor=vec4(vC.rgb*mix(mix(.5+1.*groove,.72+.5*patch_+.15*groove,pale),1.,far),1.); }`)
         .replace('#include <color_fragment>', 'if(vC.a>.5) diffuseColor.rgb*=vColor.rgb;')
         // la luce filtra attraverso le foglie: niente facce posteriori nere
         .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;')

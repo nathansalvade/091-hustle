@@ -14,6 +14,9 @@ export function sunDirection(hour: number, out = new THREE.Vector3()): THREE.Vec
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+// Lampioni e fari spenti o fuori portata non illuminano nulla, ma three li calcola lo stesso su ogni pixel: qui si saltano.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight', 'if ( directLight.visible ) RE_Direct( directLight');
+
 export class Sky {
   readonly dome: THREE.Mesh;
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -33,8 +36,8 @@ export class Sky {
       uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
     };
     const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: this.u, toneMapped: true,
-      vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.); gl_Position=p.xyww; }',
+      side: THREE.BackSide, depthWrite: false, uniforms: this.u, toneMapped: true,
+      vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.); gl_Position=vec4(p.xy,p.w*.999999,p.w); }',
       fragmentShader: `varying vec3 vD; uniform vec3 uSun,uTop,uHor,uSunCol; uniform float uNight,uWarm,uTime;
         float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
         float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
@@ -60,7 +63,7 @@ export class Sky {
     });
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), mat);
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = -10;
+    this.dome.renderOrder = 0.9; // dopo tutto cio' che e' opaco: le nuvole si calcolano solo dove si vede il cielo
     this.pmrem = new THREE.PMREMGenerator(renderer);
     scene.add(this.dome, this.sun, this.sun.target, this.hemi);
     scene.fog = this.fog;

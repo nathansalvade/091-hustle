@@ -155,10 +155,12 @@ const HOLE = `
     }
   }`;
 
-interface Tile { mesh: THREE.InstancedMesh; x: number; z: number }
+interface Tile { mesh: THREE.InstancedMesh; x: number; z: number; small: boolean }
 interface Store { mats: Float32Array; inst: Float32Array; wall: Float32Array }
 
 /** Aperture delle facciate: versione semplice sempre presente, versione modellata solo attorno al giocatore. */
+/** Aperture che da lontano non si distinguono: si risparmia una chiamata di disegno per tassello. */
+const SMALL = new Set([T.Piccola, T.Feritoia, T.Insegna, T.Porta, T.Garage, T.Atrio]);
 /** Aperture con ringhiera a tondini. */
 const RAILED = new Set([T.Balcone, T.BalconeModerno, T.Loggia]);
 
@@ -236,7 +238,7 @@ export class Windows {
       });
       const mesh = this.make(t, false, s, list.length);
       mesh.computeBoundingSphere();
-      this.sets.push({ mesh, x, z });
+      this.sets.push({ mesh, x, z, small: SMALL.has(t) });
       this.all[t].push(s);
     });
   }
@@ -254,7 +256,7 @@ export class Windows {
   }
 
   update(x: number, z: number, near: number, far: number) {
-    for (const s of this.sets) s.mesh.visible = Math.hypot(Math.max(Math.abs(s.x - x) - 125, 0), Math.max(Math.abs(s.z - z) - 125, 0)) < far;
+    for (const s of this.sets) s.mesh.visible = Math.hypot(Math.max(Math.abs(s.x - x) - 125, 0), Math.max(Math.abs(s.z - z) - 125, 0)) < (s.small ? Math.min(far, 300) : far);
     if (!this.near.length) {
       this.near = NOM.map((_, t) => {
         const m = this.make(t, true, { mats: new Float32Array(CAP * 16), inst: new Float32Array(CAP * 4), wall: new Float32Array(CAP * 4) }, 0);
