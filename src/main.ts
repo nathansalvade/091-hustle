@@ -102,7 +102,7 @@ async function main() {
   ph.world.step();
 
   const minimap = new Minimap(meta, map, propsData, prints), input = new Input(canvas);
-  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null;
+  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null, reach = 180, pivot: number | null = null;
   const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
   const apply = (s: Settings) => {
@@ -204,6 +204,8 @@ async function main() {
       if (car && car.position.y < height(car.position.x, car.position.z) - 6) car.upright(car.position.x, height(car.position.x, car.position.z), car.position.z, car.yaw);
       if (!car && player.pos.y < height(player.pos.x, player.pos.z) - 6) player.place(player.pos.x, height(player.pos.x, player.pos.z) + 0.2, player.pos.z);
     }
+    // la minimappa si allarga con la velocita', per vedere in tempo il prossimo incrocio
+    reach += ((car ? 190 + Math.min(150, Math.abs(car.speed) * 6) : 150) - reach) * (1 - Math.exp(-dt * 1.2));
     const alpha = acc / Physics.STEP, night = sky.night;
     for (const c of cars) if (c.active) c.render(alpha, c === car && night > 0.25, c === car && act.brake > 0 && c.speed > 0.3, c === car);
     if (car) { driver.g.visible = !first; if (!first) sit(driver, car.steer, car.spec.cabin.y < 0.2 ? 1 : 0); }
@@ -217,6 +219,7 @@ async function main() {
       heading = now;
       if (first) dials.update(Math.round(Math.abs(car.speed) * 3.6), car.speed < -0.5 ? 'R' : 'D', car.revs);
     }
+    if (!car || first) pivot = null;
     const yw = player.yaw, head = car ? 1.05 : 1.62;
     dir.set(-Math.sin(yw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yw) * Math.cos(pitch));
     at.copy(focus); at.y += head;
@@ -226,7 +229,11 @@ async function main() {
       at.copy(eye).add(dir);
     } else {
       const want = car ? CAR_DISTANCE : 3.6;
-      if (car) at.y += 0.25; else at.addScaledVector(new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)), 0.38);
+      if (car) {
+        // il punto inquadrato segue la quota dell'auto con dolcezza: sospensioni e cordoli non fanno tremare l'immagine
+        const y = at.y + 0.25;
+        pivot = pivot === null || Math.abs(pivot - y) > 0.5 ? y : pivot + (y - pivot) * (1 - Math.exp(-dt * 11)); at.y = pivot;
+      } else at.addScaledVector(new THREE.Vector3(Math.cos(yw), 0, -Math.sin(yw)), 0.38);
       const back = dir.clone().negate();
       let room: number;
       if (car) {
@@ -247,7 +254,7 @@ async function main() {
     if (edge < 0 && (focus.x < W + 3 || focus.x > E - 3 || focus.z < N + 3 || focus.z > S - 3)) { hud.note('Qui finisce la zona della prima versione'); edge = 6; }
     hud.text('street', street); hud.text('clock', `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`);
     const close = !car && (cars.some((c) => c.position.distanceTo(player.pos) < REACH) || !!parked.near(player.pos, REACH));
-    hud.text('hint', close ? (input.padActive ? 'Y: sali in auto' : 'E: sali in auto') : ''); hud.dash(car ? car.speed * 3.6 : null, !!car && car.speed < -0.5);
+    hud.text('hint', close ? (input.padActive ? 'Y: sali in auto' : 'E: sali in auto') : ''); hud.dash(car && { kmh: car.speed * 3.6, max: Math.ceil(car.spec.vmax * 3.6 / 20) * 20, revs: car.revs, gear: car.gear });
     sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: car.skid } : null, horn: act.horn, shore, night });
   };
 
@@ -264,7 +271,7 @@ async function main() {
     props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
-    if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, 220, dots);
+    if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, reach, dots, false, player.yaw);
     if (showMap) minimap.draw(hud.big, focus.x, focus.z, y, 0, dots, true);
   };
 

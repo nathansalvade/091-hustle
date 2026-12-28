@@ -56,6 +56,9 @@ export class Car {
   /** Giri del motore da 0 a 1, con cinque marce fittizie: serve a strumenti e suono. */
   get revs() { const v = Math.abs(this.speed) / this.spec.vmax * 5, g = Math.min(4, Math.floor(v)); return Math.min(1, 0.16 + (g ? 0.4 + 0.44 * (v - g) : 0.84 * v) * 0.95 + this.throttle * 0.06); }
 
+  /** Marcia da mostrare: R in retromarcia, altrimenti D e il rapporto innestato. */
+  get gear() { return this.speed < -0.5 ? 'R' : `D${Math.min(4, Math.floor(Math.abs(this.speed) / this.spec.vmax * 5)) + 1}`; }
+
   get active() { return !!this.vehicle; }
   get position() { return this.p1; }
   get yaw() { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(this.q1); return Math.atan2(-f.x, -f.z); }

@@ -78,7 +78,7 @@ export class Sky {
       Object.assign(s.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 900 });
       s.shadow.camera.updateProjectionMatrix();
       s.shadow.bias = -0.0004;
-      s.shadow.normalBias = 0.06;
+      s.shadow.normalBias = 0.09;
     }
   }
 

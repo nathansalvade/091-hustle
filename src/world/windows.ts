@@ -159,6 +159,9 @@ interface Tile { mesh: THREE.InstancedMesh; x: number; z: number }
 interface Store { mats: Float32Array; inst: Float32Array; wall: Float32Array }
 
 /** Aperture delle facciate: versione semplice sempre presente, versione modellata solo attorno al giocatore. */
+/** Aperture con ringhiera a tondini. */
+const RAILED = new Set([T.Balcone, T.BalconeModerno, T.Loggia]);
+
 export class Windows {
   readonly group = new THREE.Group();
   count = 0;
@@ -176,7 +179,7 @@ export class Windows {
   }
 
   private material(type: T, w: number, h: number, signs: { value: THREE.Texture }) {
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.8, side: type === T.Vetrina || type === T.Balcone || type === T.BalconeModerno || type === T.Loggia ? THREE.DoubleSide : THREE.FrontSide });
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.8, alphaToCoverage: RAILED.has(type), side: type === T.Vetrina || type === T.Balcone || type === T.BalconeModerno || type === T.Loggia ? THREE.DoubleSide : THREE.FrontSide });
     // il vano di loggia e arco e' piu' piccolo del pezzo: misura e centro sono propri
     const [hw, hh, oy] = type === T.Loggia ? [2.5, 2.2, 0] : type === T.Arco ? [w, h - w / 2, -w / 4] : [w, h, 0], f = (v: number) => v.toFixed(4);
     m.customProgramCacheKey = () => `apertura-${type}`;
@@ -188,9 +191,10 @@ export class Windows {
           float pt=floor(vP.a+.5); gGlass=0.; gLit=0.; gGlow=vec3(0.);
           if(pt==2.) ${HOLE}
           else if(pt==3.){ // ringhiera: tondini e corrimano
-            vec2 b=vec2(vL.x,vL.y+vH.y*.5); float aa=fwidth(vL.x)+fwidth(vL.y);
-            float top=step(.94,b.y)+step(b.y,.05), bars=step(abs(fract(vBar/.115)-.5),.10); if(aa>.08) bars=step(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),.24);
-            if(top+bars<.5) discard; diffuseColor.rgb=vP.rgb;
+            // la quota di pixel coperta dai tondini va all'antialiasing: da lontano diventano un velo uniforme invece di sfarfallare
+            float y=vL.y+vH.y*.5, fy=max(fwidth(y),1e-4), fx=max(fwidth(vBar)/.115,1e-4), d=abs(fract(vBar/.115)-.5);
+            float top=max(smoothstep(-fy,fy,y-.94),smoothstep(-fy,fy,.05-y)), bars=mix(1.-smoothstep(.10-fx*.5,.10+fx*.5,d),.24,smoothstep(.35,.8,fx));
+            diffuseColor.a=max(top,bars); if(diffuseColor.a<.02) discard; diffuseColor.rgb=vP.rgb;
           } else if(pt==1.){ // persiana: telaio e lamelle
             vec2 a=vec2(abs(abs(vS.x)-${f(w * 0.76)}),abs(vS.y)); float fw2=fwidth(vL.y), lam=smoothstep(.1,.6,fract(vL.y/.058)); float edge=max(step(${f(w * 0.2)},a.x),step(${f(h / 2 - 0.07)},a.y)); edge=max(edge,step(a.y,.035));
             diffuseColor.rgb=vI.rgb*mix(mix(.62+.5*lam,.88,smoothstep(.02,.05,fw2)),1.05,edge);

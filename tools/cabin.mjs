@@ -16,7 +16,7 @@ await page.waitForFunction(() => document.documentElement.dataset.pronto, null, 
 await page.click('#play');
 await page.evaluate(() => { window.__gioco.input.lock = () => {}; });
 // partenza, direzione e tasto di sterzo per ogni auto
-const RUNS = { berlina: [0, 118, 72, 1.86], supercar: [1, 178, -122, 0.45], suv: [2, 152, -286, 0.25] };
+const RUNS = { berlina: [0, 121, 68.4, 1.86], supercar: [1, 178, -122, 0.45], suv: [2, 152, -286, 0.25] };
 for (const [name, [i, x, z, yaw]] of Object.entries(RUNS)) {
   if (only.length && !only.includes(name)) continue;
   for (const inside of [true, false]) {
@@ -30,6 +30,7 @@ for (const [name, [i, x, z, yaw]] of Object.entries(RUNS)) {
       g.draw(); while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60)); g.draw();
       const r = g.renderer.info.render; return { kmh: Math.round(c.speed * 3.6), calls: r.calls, tri: r.triangles, via: g.street };
     }, [i, x, z, yaw, inside]);
+    await page.waitForTimeout(700); // la dissolvenza dall'apertura deve finire
     await page.screenshot({ path: `${dir}/${name}-${inside ? 'dentro' : 'fuori'}.png` });
     console.log(name, inside ? 'dentro' : 'fuori', JSON.stringify(info));
   }

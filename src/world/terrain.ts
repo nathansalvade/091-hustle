@@ -109,6 +109,9 @@ export class Terrain {
         asp*=mix(1.,.52+r1.r,.8*gF)*(.80+.40*r2.b)*(.90+.2*g3.a)*(1.-.55*r1.g*mix(.35,1.,g3.a)*mid);
         asp*=mix(.74,1.,smoothstep(0.,.55,A.r+(g1.a-.5)*.3));
         col=mix(col,asp,wA);
+        // scarpate troppo ripide per un pavimento: muro di sostegno in pietra, proiettato di lato perche' la trama non si stiri
+        vec3 wn=inverseTransformDirection(normalize(vNormal),viewMatrix); float steep=(1.-smoothstep(.62,.8,wn.y))*(1.-wT*smoothstep(.35,.55,wn.y));
+        if(steep>0.) col=mix(col,wallStone(vW,wn,uRoad,g3.a),steep);
         // piede dei muri: meno cielo, piu' polvere
         col*=mix(.66,1.,smoothstep(-.1,1.5,-B.b));
         diffuseColor.rgb*=col;`)

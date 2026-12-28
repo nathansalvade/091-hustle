@@ -37,7 +37,9 @@ function leafTexture() {
       for (let k = 0; k <= 20; k++) for (const e of [-1, 1]) { const u = k / 20; leaf(x + Math.cos(a) * reach * u, n / 2 + Math.sin(a) * reach * u, a + e * 0.8, 15 - 6 * u, 4.2, dim * (0.72 + 0.32 * u + 0.15 * r()), -26); }
     }
   }
-  for (let i = 0; i < 52; i++) { const t = i / 52, v = 0.6 + r() * 0.4; for (const s of [-1, 1]) leaf(12 + t * (n - 34), n * 1.5, s * (1.2 - t * 0.75), (1 - t * 0.66) * n * 0.45, 7.5, v, 8); }
+  // palma di Fortune, quella dei giardini del Verbano: foglia a ventaglio su un lungo picciolo
+  g.strokeStyle = 'rgb(112,124,62)'; g.lineWidth = 5; g.beginPath(); g.moveTo(8, n * 1.5); g.lineTo(n * 0.46, n * 1.5); g.stroke();
+  for (let i = 0; i <= 30; i++) { const t = i / 15 - 1; leaf(n * 0.46, n * 1.5, t * 2.25, n * (0.5 - 0.16 * Math.abs(t)) * (0.92 + r() * 0.1), 15, 0.6 + r() * 0.36, 4); }
   spray(n * 1.5, n * 1.5, 26, 9, 17, 9);
   // alone del colore delle foglie: evita bordi scuri nelle mipmap
   const img = g.getImageData(0, 0, n * 2, n * 2);
@@ -93,7 +95,7 @@ class Builder {
 
 /** Le carte di foglie restano proporzionate anche quando altezza e raggio dell'albero sono molto diversi. */
 const UNSTRETCH = `
-  if(aCol.a>.5&&aLow!=.125){ vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+  if(aCol.a>.5&&aLow!=.125&&aLow!=.72){ vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
     float k=mix(sc.x,sqrt(sc.x*sc.y),.5)*.86; transformed=aCtr+(transformed-aCtr)*k/sc; }`;
 
 /**
@@ -151,12 +153,13 @@ function model(kind: K, lod: number): THREE.BufferGeometry {
   } else if (kind === K.Cypress) { b.trunk(0.12, 0.09, 0.08, seg, [0.15, 0.12, 0.09]); crown(n(64), lod ? 3 : 4, 0.27, (t) => { const y = 0.04 + 0.92 * t; return [y, Math.sin(Math.min(1, t * 0.82 + 0.18) * Math.PI) ** 0.55 * 0.62]; }, { tile: 3, squash: 0.42, loose: 0.12, core: 0.8 }); }
   else if (kind === K.Shrub || kind === K.Bloom) crown(n(30), lod ? 4 : 6, 0.24, (t) => { const y = 0.12 + 0.76 * t; return [y, Math.sqrt(Math.max(0.05, 1 - (y * 0.98) ** 2)) * 0.74]; }, { tile: 3, loose: 0.2, core: 0.7 });
   else {
-    b.trunk(0.86, 0.11, 0.085, seg, [0.16, 0.12, 0.085]);
-    const m = [30, 17, 9][lod];
-    for (let i = 0; i < m; i++) { // le foglie basse pendono, quelle alte sono erette
-      const a = i * 2.39996, e = 1.05 - (i / m) * 1.75, d = v().set(Math.cos(a) * Math.cos(e), Math.sin(e) * 0.2, Math.sin(a) * Math.cos(e)), side = v().crossVectors(up, d).normalize().multiplyScalar(0.36);
-      const tip = d.clone().multiplyScalar(0.52); tip.y -= 0.035 * (i / m);
-      b.quad(v().set(0, 0.87, 0).add(tip), tip, side, v().set(d.x * 0.6, 0.75, d.z * 0.6).normalize(), 2, 0.62 + 0.4 * (1 - i / m));
+    b.trunk(0.88, 0.10, 0.12, seg, [0.15, 0.115, 0.08]);
+    const m = [34, 24, 13][lod], wide = [0.40, 0.46, 0.62][lod];
+    for (let i = 0; i < m; i++) { // le foglie alte sono erette, quelle basse pendono e seccano contro il tronco
+      const t = i / m, a = i * 2.39996 + r() * 0.3, e = 1.25 - t * 2.2, out = Math.cos(e), d = v().set(Math.cos(a) * out, Math.sin(e) * 0.24, Math.sin(a) * out);
+      const half = d.clone().multiplyScalar(0.46 + r() * 0.08), side = v().set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(wide);
+      side.applyAxisAngle(d.clone().normalize(), (r() - 0.5) * 2.2);
+      b.quad(v().set(0, 0.885, 0).add(half), half, side, v().set(d.x * 0.7, 0.65 - t * 0.5, d.z * 0.7).normalize(), 2, (0.98 - 0.42 * t) * (0.9 + r() * 0.2));
     }
   }
   return b.build(LOW[kind]);
@@ -175,7 +178,7 @@ export class Trees {
     const f = new Float32Array(await buffer('trees.bin'));
     for (let i = 0; i < f.length; i += 6) this.list.push({ x: f[i], y: f[i + 1], z: f[i + 2], h: f[i + 3], r: f[i + 4], kind: f[i + 5] });
     const map = leafTexture();
-    const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.75 });
+    const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.75 });
     const wind = this.wind;
     mat.onBeforeCompile = (s) => {
       s.uniforms.uT = wind; Object.assign(s.uniforms, this.clear);

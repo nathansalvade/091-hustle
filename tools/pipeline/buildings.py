@@ -85,7 +85,7 @@ def ccw(pts, idx):
     return out
 
 
-def planes(rec, footprint):
+def planes(rec, footprint, tops):
     """Raggruppa i triangoli dei muri in facciate piane: origine, direzione, normale esterna, poligono (u, z)."""
     groups = defaultdict(list)
     for t in rec["wall"]:
@@ -118,6 +118,12 @@ def planes(rec, footprint):
             p = o + d * c.x
             inside = footprint.contains(shapely.Point(p - n * 0.3)), footprint.contains(shapely.Point(p + n * 0.3))
             nn = -n if inside[1] and not inside[0] else n
+            if inside[0] == inside[1]:
+                # muro arretrato sopra un corpo piu' basso, o fra due parti della stessa casa: fuori e' il lato col tetto piu' basso
+                us = np.linspace(q.bounds[0], q.bounds[2], 7)[1:-1]
+                e = o + us[:, None] * d
+                back, front = (np.nanmedian(tops(*(e + n * k).T)[0]) for k in (-0.8, 0.8))
+                nn = -n if front > back + 0.3 else n
             out.append({"o": o, "d": d, "n": nn, "poly": q})
     return out
 
@@ -398,8 +404,8 @@ def shade(c, k):
     return tuple(int(x) for x in np.clip(np.array(c[:3], float) * k, 0, 255))
 
 
-def trims(b, mesh, pl, gf, dress):
-    """Marcapiano, cornicione e lesene di una facciata."""
+def trims(b, mesh, pl, gf, dress, clear=-1e9):
+    """Marcapiano, cornicione e lesene di una facciata. `clear`: quota sotto cui ci sono vetrine e insegne."""
     lk, poly = b["look"], pl["poly"]
     u0, _, u1, z1 = poly.bounds
     if u1 - u0 < 2.2 or z1 - b["base"] < 3.2:
@@ -411,7 +417,7 @@ def trims(b, mesh, pl, gf, dress):
         q = poly.intersection(shapely.LineString([(u0 - 1, z), (u1 + 1, z)]))
         return [(g.bounds[0], g.bounds[2]) for g in getattr(q, "geoms", [q]) if g.geom_type == "LineString" and g.length > 1.2]
 
-    if lk["band"] and not pl.get("carved") and z1 - b["base"] > gf + 2.6:
+    if lk["band"] and not pl.get("carved") and z1 - b["base"] > gf + 2.6 and b["base"] + gf > clear:
         for a, c in runs(b["base"] + gf + 0.12):
             band(mesh, pl, a - 0.04, c + 0.04, b["base"] + gf + 0.02, b["base"] + gf + 0.22, 0.06, light)
     # cornicione sotto la gronda: solo dove il bordo superiore e' orizzontale
@@ -474,6 +480,7 @@ def facades(sc, b, wins, mesh):
     fh = lk["fh"] if st in ("trad", "modern") else 3.2
     gf = 3.7 if has_shop else 3.15
     awning = int(r.integers(4))
+    named = set()
     for pl in b["planes"]:
         poly = pl["poly"]
         if poly.is_empty or "color" in pl:
@@ -484,13 +491,13 @@ def facades(sc, b, wins, mesh):
             continue
         step = lk["step"] if st in ("trad", "modern") else {"church": 5.5, "castle": 5.0, "tower": 3.0}[st]
         n = max(1, int((L - 0.5) // step)) if L > 2 else 0
-        if st in ("trad", "modern"):
-            trims(b, mesh, pl, gf, L > 5)
-        if not n:
-            continue
-        us = u0 + (np.arange(n) + 0.5) * L / n
+        us = u0 + (np.arange(max(1, n)) + 0.5) * L / max(1, n)
         plan = pl["o"] + us[:, None] * pl["d"]
         gz = sc.ground(plan[:, 0] + pl["n"][0] * .6, plan[:, 1] + pl["n"][1] * .6)
+        if st in ("trad", "modern"):
+            trims(b, mesh, pl, gf, L > 5, gz.max() + 3.15 if has_shop else -1e9)
+        if not n:
+            continue
         cand = []
         carved = pl.get("carved")
         g0 = carved if carved else b["base"] + gf
@@ -568,12 +575,16 @@ def facades(sc, b, wins, mesh):
             i, z, t, ww, hh = cand[j]
             if t == W_ATTIC and any(abs(z - z2) < 1.5 for i2, z2 in used if i2 == i):
                 continue
+            if t in (W_BALC, W_BALCM) and z - hh / 2 < gz[i] + 1.8:  # niente balconi a filo del marciapiede
+                t, hh, z = (W_TRAD if lk["shutters"] else W_PLAIN) if st == "trad" else W_MOD, 1.45, z + 0.3
             used.add((i, z))
             if t == W_SHOP:
                 out.append((*plan[i], z, *pl["n"], ww, hh, t, seed(), awning | int(r.random() < 0.4) << 8, wall))
-                if r.random() < 0.8:
+                name = sc.sign(plan[i], r)
+                if name not in named:  # un negozio con piu' vetrine ha un'insegna sola
+                    named.add(name)
                     q = plan[i] + pl["n"] * 0.02
-                    out.append((*q, z + hh / 2 + 0.24, *pl["n"], min(ww, 2.7), 0.44, W_SIGN, seed(), sc.sign(plan[i], r), wall))
+                    out.append((*q, z + hh / 2 + 0.24, *pl["n"], min(ww, 2.7), 0.44, W_SIGN, seed(), name, wall))
                 continue
             out.append((*plan[i], z, *pl["n"], ww, hh, t, seed(), code, wall))
         # porta d'ingresso sul fronte strada
@@ -592,6 +603,46 @@ def facades(sc, b, wins, mesh):
         out.append(door[1])
 
 
+def settle(blds, wins):
+    """Toglie le aperture coperte da un altro muro e quelle che si accavallano (facce doppie nei modelli, piani sfalsati in pendenza)."""
+    flat = [(pl["o"] + pl["d"] * pl["poly"].bounds[0], pl["o"] + pl["d"] * pl["poly"].bounds[2], pl) for b in blds for pl in b["planes"] if not pl["poly"].is_empty]
+    tree = shapely.STRtree([shapely.LineString([a, c]) for a, c, _ in flat])
+    rank = lambda w: 0 if w[7] in (W_DOOR, W_HALL) else 1 if w[7] in (W_SHOP, W_GARAGE) else 3 if w[7] == W_ATTIC else 2
+    gone = [0, 0]
+    for t, lst in wins.items():
+        keep, cells = [], defaultdict(list)
+        for w in sorted(lst, key=rank):
+            p, n = np.array(w[:2]), np.array(w[3:5])
+            if w[7] == W_SIGN or w[7] == W_CLOCK:
+                keep.append(w)
+                continue
+            hidden = False
+            for i in tree.query(shapely.Point(p + n * 0.3).buffer(0.32)):
+                pl = flat[i][2]
+                if abs(pl["n"] @ n) > 0.95:
+                    off = (pl["o"] - p) @ n
+                    if 0.012 < off < 0.6 and pl["poly"].intersects(shapely.box((p - pl["o"]) @ pl["d"] - w[5] * .3, w[2] - w[6] * .3, (p - pl["o"]) @ pl["d"] + w[5] * .3, w[2] + w[6] * .3)):
+                        hidden = True
+                        break
+            if hidden:
+                gone[0] += 1
+                continue
+            d = np.array([-n[1], n[0]])
+            wide = lambda v: v[5] / 2 + (0.45 * v[5] if v[7] in (W_TRAD, W_BALC) else 0)
+            cx, cy = int(p[0] // 6), int(p[1] // 6)
+            near = [v for a in (-1, 0, 1) for c in (-1, 0, 1) for v in cells[cx + a, cy + c]]
+            if any(v[3] * n[0] + v[4] * n[1] > 0.95 and abs((v[0] - p[0]) * n[0] + (v[1] - p[1]) * n[1]) < 0.6
+                   and abs((v[0] - p[0]) * d[0] + (v[1] - p[1]) * d[1]) < wide(v) + wide(w) - 0.05 and abs(v[2] - w[2]) < (v[6] + w[6]) / 2 + 0.05 for v in near):
+                gone[1] += 1
+                continue
+            cells[cx, cy].append(w)
+            keep.append(w)
+        # un'insegna resta solo sopra la sua vetrina
+        spots = {(round(w[0], 1), round(w[1], 1)) for w in keep if w[7] == W_SHOP}
+        lst[:] = [w for w in keep if w[7] != W_SIGN or any((round(w[0] - w[3] * .02 + a, 1), round(w[1] - w[4] * .02 + c, 1)) in spots for a in (-.05, 0, .05) for c in (-.05, 0, .05))]
+    print("aperture tolte: coperte da un muro", gone[0], "accavallate", gone[1])
+
+
 def main():
     sc = Scene()
     ids = {(ix, iz) for ix, iz, _, _ in tiles()}
@@ -606,7 +657,7 @@ def main():
                 outside.append((np.array(r["roof"], np.float64), np.array(r["wall"], np.float64).reshape(-1, 3, 3)))
             continue
         b["tile_id"] = t
-        b["planes"] = planes(b["rec"], b["fp"])
+        b["planes"] = planes(b["rec"], b["fp"], sc.raster)
         blds.append(b)
     pickle.dump(outside, open(CACHE / "ring.pkl", "wb"))
     # le cornici stanno a parte: si vedono ma non fermano nessuno
@@ -637,6 +688,7 @@ def main():
             c = np.clip(b["rgb"], 0, 255)
             col = (*c.astype(int), 255 if b["tile"] else 0)
             roofs[b["tile_id"]].add(roof.reshape(-1, 3)[first], np.repeat(n, 3, 0)[first], col, np.zeros((len(first), 2)), inv.reshape(-1))
+    settle(blds, wins)
     if segs:
         build_arcades(sc, segs, allp, walls, trim, wins)
     (OUT / "buildings").mkdir(parents=True, exist_ok=True)
