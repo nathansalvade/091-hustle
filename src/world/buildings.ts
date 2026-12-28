@@ -36,13 +36,13 @@ export class Buildings {
     await Promise.all(this.meta.tiles.map(async ([ix, iz]) => {
       const [scene, win] = await Promise.all([parse(`buildings/${ix}_${iz}.glb`), buffer(`buildings/${ix}_${iz}.win`)]);
       for (const m of [...scene.children] as THREE.Mesh[]) {
-        m.material = m.name === 'walls' ? this.walls : this.roofs;
+        m.material = m.name === 'roofs' ? this.roofs : this.walls;
         m.castShadow = m.receiveShadow = true;
         const s = solidOf(m), p = s.positions, at = (i: number): [number, number] => [p[i * 3], p[i * 3 + 2]], keep: number[] = [];
         for (let i = 0; i < s.indices.length; i += 3) { const t = [...s.indices.subarray(i, i + 3)]; if (!cutAll(t.map(at))) keep.push(...t); }
         if (keep.length < s.indices.length) { s.indices = Uint32Array.from(keep); m.geometry.setIndex(keep); }
         this.group.add(m);
-        this.solids.push(s);
+        if (m.name !== 'trims') this.solids.push(s);
       }
       this.windows.add(win, (ix + 0.5) * this.meta.tileSize, -(iz + 0.5) * this.meta.tileSize);
     }));
@@ -70,19 +70,21 @@ export class Buildings {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vF; varying vec3 vW; uniform sampler2D uGrain,uStoneN; float gStone;')
         .replace('#include <color_fragment>', `
           diffuseColor.rgb*=vColor.rgb;
-          float stone=1.-step(.25,vColor.a), modern=step(.75,vColor.a);
+          float stone=1.-step(.25,vColor.a), modern=step(.75,vColor.a), trim=step(.55,vColor.a)*(1.-modern);
           float fd=1.-smoothstep(20.,90.,length(vW-cameraPosition));
           vec4 g1=texture2D(uGrain,vF*vec2(.31,.31)), g2=texture2D(uGrain,vF*vec2(.05,.023)+.4);
           float plaster=mix(1.,.80+g1.r*.36,.7*fd)*(.86+.26*g2.a);
           // zoccolo piu' scuro e umidita' alla base, tipici degli intonaci lombardi
-          float plinth=1.-smoothstep(.62,.68,vF.y); plaster*=mix(1.,.72,plinth*(1.-modern))*mix(1.,.82+.18*smoothstep(0.,2.2,vF.y+g2.a),1.);
+          float plinth=1.-smoothstep(.62,.68,vF.y); plaster*=mix(1.,.72,plinth*(1.-modern)*(1.-trim))*(.82+.18*smoothstep(0.,2.2,vF.y+g2.a));
+          // colature sotto le gronde e i davanzali, appena accennate
+          plaster*=1.-.10*smoothstep(.55,.9,texture2D(uGrain,vF*vec2(.9,.035)).b)*(1.-trim)*fd;
           vec4 rs=texture2D(uGrain,vF*vec2(.115,.17));
           vec3 rubble=vec3(.62,.58,.52)*(.42+1.05*rs.g)*(.8+.4*g2.a);
           gStone=stone*(.4+.6*fd);
           diffuseColor.rgb=mix(diffuseColor.rgb*plaster,rubble*(diffuseColor.rgb*2.6),stone);`)
         .replace('#include <normal_fragment_maps>', `
           vec2 sn=(texture2D(uStoneN,vF*vec2(.115,.17)).xy*2.-1.)*gStone;
-          vec3 T=normalize(cross(vec3(0.,1.,0.),inverseTransformDirection(normal,viewMatrix)));
+          vec3 T=normalize(cross(vec3(0.,1.,0.),inverseTransformDirection(normal,viewMatrix))+vec3(1e-4,0.,0.)); // nelle facce orizzontali il prodotto e' nullo
           normal=normalize(normal+(viewMatrix*vec4(T*sn.x+vec3(0.,1.,0.)*sn.y,0.)).xyz*.9);`);
     };
     return m;

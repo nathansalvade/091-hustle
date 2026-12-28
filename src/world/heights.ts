@@ -27,13 +27,15 @@ export class HeightMap {
   add(t: HeightTile) { this.tiles.set(`${t.ix}_${t.iz}`, t); }
   all() { return [...this.tiles.values()]; }
   tileAt(x: number, z: number) { return this.tiles.get(`${Math.floor(x / this.size)}_${Math.floor(-z / this.size)}`); }
-  /** Quota interpolata, oppure null fuori dall'area. */
+  /** Quota sulla maglia da 1 m, con la stessa diagonale dei triangoli disegnati; null fuori dall'area. */
   at(x: number, z: number): number | null {
     const t = this.tileAt(x, z);
     if (!t) return null;
     const fx = x - t.x0, fz = z - t.z0;
     const c = Math.min(Math.floor(fx), this.size - 1), r = Math.min(Math.floor(fz), this.size - 1);
-    const u = fx - c, v = fz - r;
-    return (t.node(c, r) * (1 - u) + t.node(c + 1, r) * u) * (1 - v) + (t.node(c, r + 1) * (1 - u) + t.node(c + 1, r + 1) * u) * v;
+    const u = fx - c, v = fz - r, e = t.node(c + 1, r), s = t.node(c, r + 1);
+    if (u + v <= 1) { const o = t.node(c, r); return o + u * (e - o) + v * (s - o); }
+    const o = t.node(c + 1, r + 1);
+    return o + (1 - u) * (s - o) + (1 - v) * (e - o);
   }
 }

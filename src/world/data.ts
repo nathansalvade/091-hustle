@@ -20,6 +20,12 @@ export interface PropsData {
   cars: [number, number, number, number][];
   rails: [number, number][][];
   labels: [string, number, number][];
+  /** segnali verticali per tipo: posizione e verso di chi li legge */
+  signs: Record<string, [number, number, number, number][]>;
+  /** targhe agli incroci: posizione, prima via e sua direzione, seconda via e sua direzione */
+  plates: [number, number, number, string, number, string, number][];
+  /** stalli segnati a terra */
+  stalls: [number, number, number, number][];
 }
 
 const url = (p: string) => new URL(`data/${p}`, document.baseURI).href;

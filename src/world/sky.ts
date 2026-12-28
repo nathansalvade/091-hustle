@@ -102,8 +102,8 @@ export class Sky {
     const moon = y < -0.05;
     const d = moon ? new THREE.Vector3(-0.35, 0.75, 0.55).normalize() : this.dir;
     this.sun.color.copy(moon ? new THREE.Color(0.55, 0.68, 1) : this.u.uSunCol.value);
-    this.sun.intensity = moon ? 0.6 * smooth(0.05, 0.2, -y) : 4.2 * smooth(-0.03, 0.22, y);
-    this.hemi.intensity = mix(0.55, 0.5, n);
+    this.sun.intensity = moon ? 0.6 * smooth(0.05, 0.2, -y) : 3.9 * smooth(-0.03, 0.22, y);
+    this.hemi.intensity = mix(1.35, 0.5, n);
     // la camera delle ombre segue il giocatore a passi di un texel, per evitare sfarfallii
     const s = this.sun.shadow.camera, texel = (s.right - s.left) / Math.max(this.sun.shadow.mapSize.x, 1);
     const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), d).normalize(), up = new THREE.Vector3().crossVectors(d, right);
@@ -133,7 +133,7 @@ export class Sky {
     this.envScene.remove(light, light.target, hemi);
     this.scene.add(this.dome);
     this.scene.environment = this.rt.texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.95;
     old?.dispose();
   }
 }

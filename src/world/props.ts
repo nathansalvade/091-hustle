@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buffer, type MapData, type PropsData } from './data';
+import type { MapData, PropsData } from './data';
 import type { Physics } from '../game/physics';
 import { solidOf } from './buildings';
+import { roadSigns } from './roadsigns';
 
 export const paint = (g: THREE.BufferGeometry, color: number, glow = 0) => {
   const n = g.index ? g.toNonIndexed() : g, c = new THREE.Color(color), k = n.getAttribute('position').count, a = new Float32Array(k * 4);
@@ -14,6 +15,11 @@ export const paint = (g: THREE.BufferGeometry, color: number, glow = 0) => {
 const cyl = (r0: number, r1: number, h: number, x: number, y: number, z: number, c: number, glow = 0, seg = 10) => paint(new THREE.CylinderGeometry(r1, r0, h, seg).translate(x, y + h / 2, z), c, glow);
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, glow = 0) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c, glow);
 const range = (n: number) => [...Array(n).keys()];
+const STEEL = 0x9aa1a5;
+const tubeTo = (a: [number, number], b: [number, number], x: number, r: number, c: number) => { const dy = b[1] - a[1], dz = b[0] - a[0], l = Math.hypot(dy, dz); return paint(new THREE.CylinderGeometry(r, r, l, 5).rotateX(Math.atan2(dz, dy)).translate(x, (a[1] + b[1]) / 2, (a[0] + b[0]) / 2), c); };
+/** Bicicletta di profilo lungo z. */
+const bike = (x: number, c: number) => [...[-0.52, 0.52].map((z) => paint(new THREE.TorusGeometry(0.32, 0.02, 5, 18).rotateY(Math.PI / 2).translate(x, 0.34, z), 0x17191b)), tubeTo([-0.52, 0.34], [-0.1, 0.36], x, 0.014, c), tubeTo([-0.1, 0.36], [-0.24, 0.86], x, 0.016, c), tubeTo([-0.21, 0.78], [0.36, 0.84], x, 0.017, c),
+  tubeTo([-0.1, 0.36], [0.37, 0.78], x, 0.019, c), tubeTo([0.52, 0.34], [0.34, 0.98], x, 0.016, c), box(0.1, 0.045, 0.24, x, 0.89, -0.25, 0x17191b), box(0.46, 0.025, 0.025, x, 0.99, 0.33, 0x2a2d2f)];
 
 /** Arredo modellato in modo semplice; il fronte guarda +z (verso la strada). */
 const MODELS: Record<string, () => THREE.BufferGeometry[]> = {
@@ -29,7 +35,18 @@ const MODELS: Record<string, () => THREE.BufferGeometry[]> = {
   flag: () => [cyl(0.06, 0.035, 8, 0, 0, 0, 0xd5d7d8), box(1.4, 1.4, 0.03, 0.75, 7.1, 0, 0xc8102e), box(0.26, 0.84, 0.04, 0.75, 7.1, 0, 0xffffff), box(0.84, 0.26, 0.04, 0.75, 7.1, 0, 0xffffff)],
   post: () => [box(0.45, 0.62, 0.32, 0, 1.15, 0, 0xf5c400), cyl(0.05, 0.05, 0.85, 0, 0, 0, 0x4a4d50), box(0.28, 0.03, 0.02, 0, 1.32, 0.165, 0x222222)],
   hydrant: () => [cyl(0.12, 0.11, 0.75, 0, 0, 0, 0xb3241c, 0, 12), cyl(0.13, 0.04, 0.12, 0, 0.75, 0, 0xb3241c, 0, 12), box(0.4, 0.1, 0.1, 0, 0.55, 0, 0xb3241c)],
+  rack: () => range(3).flatMap((i) => [-0.02, 0.5].map((h, k) => k ? box(0.045, 0.045, 0.72, (i - 1) * 0.8, 0.78, 0, STEEL) : box(0.045, 0.8, 0.045, (i - 1) * 0.8, 0.4, h - 0.32, STEEL)).concat(box(0.045, 0.8, 0.045, (i - 1) * 0.8, 0.4, 0.34, STEEL))).concat(bike(0.12, 0x2f5f8a), bike(0.92, 0x9c2f28)),
+  bikes: () => [box(3.2, 0.06, 0.5, 0, 0.03, 0.55, 0x3a3f43), box(0.45, 1.9, 0.16, -1.85, 0.95, 0.3, 0x1d6f8f), box(0.32, 0.45, 0.02, -1.85, 1.35, 0.39, 0xdfe6e8), ...range(4).flatMap((i) => [box(0.16, 0.75, 0.2, -1.15 + i * 0.78, 0.4, 0.62, 0x5b6266), ...bike(-1.15 + i * 0.78, 0xd9dee0)])],
+  meter: () => [box(0.3, 1.35, 0.22, 0, 0.78, 0, 0x33507a), box(0.36, 0.12, 0.3, 0, 0.06, 0, 0x4a4d50), box(0.2, 0.14, 0.02, 0, 1.22, 0.115, 0x0f1417), box(0.2, 0.2, 0.02, 0, 0.92, 0.115, 0xc9cfd2), box(0.34, 0.34, 0.03, 0, 1.72, 0, 0x1b4f9c), box(0.05, 0.22, 0.036, -0.05, 1.72, 0.002, 0xf6f6f2), box(0.12, 0.05, 0.036, 0.0, 1.81, 0.002, 0xf6f6f2), box(0.12, 0.05, 0.036, 0, 1.72, 0.002, 0xf6f6f2), box(0.05, 0.13, 0.036, 0.055, 1.765, 0.002, 0xf6f6f2)],
+  charger: () => [box(0.42, 1.55, 0.28, 0, 0.78, 0, 0xe6e9ea), box(0.42, 0.3, 0.29, 0, 1.4, 0, 0x2e8b57), box(0.24, 0.16, 0.02, 0, 1.12, 0.145, 0x0f1417, 0.3), box(0.1, 0.16, 0.08, 0.14, 0.78, 0.17, 0x16181a)],
+  recycling: () => [0x2f6b45, 0x7a4a2a, 0xd8dcdd].flatMap((c, i) => [box(1.15, 1.35, 1.1, (i - 1) * 1.3, 0.72, 0, c), box(1.2, 0.14, 1.15, (i - 1) * 1.3, 1.46, 0, 0x3a3f43), cyl(0.13, 0.13, 0.03, (i - 1) * 1.3, 1.1, 0.545, 0x101214, 0, 12)]),
+  billboard: () => [box(2.8, 1.36, 0.08, 0, 1.7, 0, 0x5b6164), box(2.68, 1.24, 0.02, 0, 1.7, 0.045, 0xdfe7ea), box(2.68, 0.5, 0.022, 0, 1.33, 0.046, 0x2d6f8e), box(0.9, 0.12, 0.024, -0.7, 2.0, 0.047, 0xc8501e), ...[-1.1, 1.1].map((x) => box(0.09, 1.1, 0.09, x, 0.55, 0, 0x5b6164))],
+  shelter: () => [box(4, 0.1, 1.6, 0, 2.5, 0, 0x33393c), box(3.86, 0.05, 1.46, 0, 2.43, 0, 0xd5d9da), ...[-1.92, 1.92].flatMap((x) => [-0.7, 0.62].map((z) => box(0.08, 2.45, 0.08, x, 1.23, z, 0x33393c))), ...[0.14, 2.2].map((y) => box(3.8, 0.05, 0.05, 0, y, -0.7, 0x33393c)), box(2.2, 0.05, 0.36, 0.3, 0.48, -0.42, 0x8a5b36), ...[-0.6, 1.2].map((x) => box(0.05, 0.46, 0.3, x, 0.23, -0.42, 0x33393c)), box(1.1, 1.6, 0.06, -1.25, 1.25, -0.64, 0xeef0ee, 0.35), box(0.9, 0.5, 0.02, -1.25, 1.62, -0.6, 0xf0c419, 0.2)],
 };
+/** Vetri delle pensiline, trasparenti: fondo e un fianco. */
+const PANES = () => mergeGeometries([new THREE.BoxGeometry(3.76, 2.0, 0.015).translate(0, 1.17, -0.7), new THREE.BoxGeometry(0.015, 2.0, 1.2).translate(-1.92, 1.17, -0.04)]);
+/** Ingombro degli oggetti larghi: mezza misura e spostamento in avanti. */
+const SOLID: Record<string, [number, number, number, number]> = { bench: [0.85, 0.35, 0.28, 0], rack: [1.0, 0.4, 0.4, 0], bikes: [2.0, 0.5, 0.6, 0.3], recycling: [1.9, 0.75, 0.57, 0], billboard: [1.4, 1.2, 0.08, 0], shelter: [2, 1.2, 0.06, -0.7], meter: [0.17, 0.9, 0.13, 0], charger: [0.22, 0.8, 0.15, 0] };
 const COLLIDE: Record<string, [number, number]> = { lamp: [0.13, 6], bin: [0.23, 0.9], fountain: [1.55, 0.7], tap: [0.2, 1], bollard: [0.1, 0.95], stop: [0.06, 2.7], signal: [0.09, 3.3], flag: [0.08, 7], post: [0.25, 1.4], hydrant: [0.14, 0.85] };
 
 export class Props {
@@ -60,21 +77,26 @@ export class Props {
     return m;
   }
 
-  build(p: PropsData, map: MapData) {
+  build(p: PropsData, map: MapData, lift: (x: number, z: number) => number) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     for (const [kind, list] of Object.entries(p.props)) {
       const mesh = new THREE.InstancedMesh(mergeGeometries(MODELS[kind]()), this.mat, list.length);
-      list.forEach(([x, y, z, yaw], i) => {
+      const panes = kind === 'shelter' ? new THREE.InstancedMesh(PANES(), new THREE.MeshStandardMaterial({ color: 0xbfd3d8, transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }), list.length) : null;
+      list.forEach(([x, y0, z, yaw], i) => {
+        const y = y0 + lift(x, z);
         mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), one));
+        panes?.setMatrixAt(i, m);
         const c = COLLIDE[kind];
         if (c) this.ph.cylinder(x, y - 0.3, z, c[0], c[1] + 0.3);
-        else this.ph.box(x, y + 0.35, z, 0.85, 0.35, 0.28, yaw);
+        else { const [hx, hy, hz, dz] = SOLID[kind]; this.ph.box(x + Math.sin(yaw) * dz, y + hy, z + Math.cos(yaw) * dz, hx, hy, hz, yaw); }
         if (kind === 'lamp') this.lamps.push(new THREE.Vector3(1.1 * Math.sin(yaw) + x, y + 5.9, 1.1 * Math.cos(yaw) + z));
       });
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       this.group.add(mesh);
+      if (panes) { panes.computeBoundingSphere(); this.group.add(panes); }
     }
+    this.group.add(roadSigns(p, lift, this.mat, (x, y, z, h) => this.ph.cylinder(x, y - 0.2, z, 0.045, h + 0.2)));
     const parts: THREE.BufferGeometry[] = [];
     const seg = (a: [number, number, number], b: [number, number, number], h: number, t: number, lift: number, col: number) => {
       const l = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -101,23 +123,6 @@ export class Props {
     }
     for (const f of map.fence) for (let i = 1; i < f.length; i++) this.ph.wall(f[i - 1], f[i], map.lakeY - 5, map.lakeY + 7, 0.3, true);
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffd29a, 0, 26, 1.6); this.lights.push(l); this.group.add(l); }
-  }
-
-  async markings() {
-    const [pos, col] = await Promise.all([buffer('markings.bin'), buffer('markings_col.bin')]);
-    const p = new Float32Array(pos), kind = new Uint8Array(col), idx = new Uint32Array(kind.length * 6), c = new Uint8Array(kind.length * 12);
-    kind.forEach((k, i) => {
-      idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
-      for (let j = 0; j < 4; j++) c.set(k ? [214, 160, 22] : [205, 205, 200], (i * 4 + j) * 3);
-    });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from({ length: p.length }, (_, i) => +(i % 3 === 1)), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3, true));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
-    m.receiveShadow = true;
-    this.group.add(m);
   }
 
   /** Solo i sei lampioni piu' vicini proiettano luce vera. */

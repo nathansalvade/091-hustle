@@ -19,9 +19,17 @@ from glb import write
 # tinte viste nelle foto di riferimento di Piazza Grande e del centro
 TRAD = [(233, 205, 150), (238, 220, 178), (230, 184, 150), (224, 172, 150), (196, 205, 160), (240, 232, 212), (229, 187, 122),
         (214, 152, 136), (236, 214, 190), (214, 200, 172), (232, 196, 160), (190, 200, 205), (243, 236, 222), (228, 192, 162)]
-MODERN = [(224, 218, 206), (206, 198, 184), (232, 224, 208), (190, 182, 170), (220, 204, 180), (202, 200, 196), (228, 212, 186)]
-W_TRAD, W_MOD, W_BALC, W_BALCM, W_SHOP, W_DOOR, W_ARCH, W_SLIT, W_ATTIC, W_CLOCK, W_BELFRY = range(11)
-STONE_A, PLASTER_A, MODERN_A = 0, 128, 255
+MODERN = [(224, 218, 206), (206, 198, 184), (232, 224, 208), (190, 182, 170), (220, 204, 180), (202, 200, 196), (228, 212, 186), (236, 233, 226),
+          (214, 190, 158), (206, 176, 150), (186, 192, 186), (216, 208, 176), (172, 168, 162), (226, 200, 170)]
+W_TRAD, W_MOD, W_BALC, W_BALCM, W_SHOP, W_DOOR, W_ARCH, W_SLIT, W_ATTIC, W_CLOCK, W_BELFRY, W_LOGGIA, W_GARAGE, W_HALL, W_PLAIN, W_SIGN = range(16)
+STONE_A, PLASTER_A, TRIM_A, MODERN_A = 0, 128, 150, 255  # TRIM: cornici e fasce, senza zoccolo ne' macchie
+# insegne: stesso ordine di SHOPS in src/world/names.ts
+SIGNS = {"clothes": 0, "fashion_accessories": 0, "fashion": 0, "hairdresser": 1, "jewelry": 2, "kiosk": 3, "newsagent": 3, "convenience": 4, "supermarket": 4, "variety_store": 4,
+         "sports": 5, "interior_decoration": 6, "furniture": 6, "houseware": 6, "kitchen": 6, "shoes": 7, "books": 8, "mobile_phone": 9, "telecommunication": 9, "computer": 9, "electronics": 9,
+         "bicycle": 10, "art": 11, "antiques": 11, "optician": 12, "bakery": 13, "pastry": 13, "bakery;pastry": 13, "chocolate": 13, "cosmetics": 14, "perfumery": 14, "travel_agency": 15,
+         "florist": 16, "restaurant": 17, "cafe": 18, "bar": 19, "pub": 19, "bank": 20, "pharmacy": 21, "fast_food": 22, "ice_cream": 23}
+SIGN_ANY = 24  # da qui in poi negozi generici
+STONE_RGB = (150, 142, 128)
 POST = 0.7
 # facciate di Piazza Grande: tinte lette dalle foto libere, assegnate in sequenza (l'ordine e' approssimato)
 PIAZZA = [(226, 176, 128), (214, 148, 134), (225, 214, 190), (194, 204, 160), (232, 178, 156), (238, 216, 160), (222, 162, 132), (238, 226, 200),
@@ -114,6 +122,35 @@ def planes(rec, footprint):
     return out
 
 
+def band(mesh, pl, u0, u1, z0, z1, depth, color, back=0.0):
+    """Fascia sporgente lungo la facciata: marcapiano, cornicione, zoccolo. Solo le facce che si vedono."""
+    n = np.append(pl["n"], 0)
+    P = lambda u, z, k: np.append(pl["o"] + pl["d"] * u, z) + n * k
+    for q, N in (((P(u0, z0, depth), P(u1, z0, depth), P(u1, z1, depth), P(u0, z1, depth)), n), ((P(u0, z1, back), P(u1, z1, back), P(u1, z1, depth), P(u0, z1, depth)), (0, 0, 1)),
+                 ((P(u0, z0, back), P(u1, z0, back), P(u1, z0, depth), P(u0, z0, depth)), (0, 0, -1)),
+                 ((P(u0, z0, back), P(u0, z0, depth), P(u0, z1, depth), P(u0, z1, back)), np.append(-pl["d"], 0)), ((P(u1, z0, back), P(u1, z0, depth), P(u1, z1, depth), P(u1, z1, back)), np.append(pl["d"], 0))):
+        idx = [0, 1, 2, 0, 2, 3]
+        if np.cross(q[1] - q[0], q[2] - q[0]) @ np.asarray(N, float) < 0:
+            idx = idx[::-1]
+        mesh.add(q, N, color, [(u0, 3), (u1, 3), (u1, 3 + z1 - z0), (u0, 3 + z1 - z0)], idx)
+
+
+def block(mesh, c, half, z0, z1, d, color, lid=0.0):
+    """Parallelepipedo in piedi (comignolo, vano tecnico), con un cappello sporgente se `lid`."""
+    d = np.asarray(d, float)
+    n = np.array([-d[1], d[0]])
+    for N, D, a, b in ((n, d, half[0], half[1]), (-n, d, half[0], half[1]), (d, n, half[1], half[0]), (-d, n, half[1], half[0])):
+        q = [np.append(c + N * b + D * k * a, z) for k, z in ((-1, z0), (1, z0), (1, z1), (-1, z1))]
+        idx = [0, 1, 2, 0, 2, 3]
+        if np.cross(q[1] - q[0], q[2] - q[0]) @ np.append(N, 0) < 0:
+            idx = idx[::-1]
+        mesh.add(q, (*N, 0), color, [(-a, 3), (a, 3), (a, 3 + z1 - z0), (-a, 3 + z1 - z0)], idx)
+    top = [np.append(c + d * i * half[0] + n * j * half[1], z1) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    mesh.add(top, (0, 0, 1), color, [(0, 3)] * 4, [0, 1, 2, 0, 2, 3])
+    if lid:
+        block(mesh, c, (half[0] + lid, half[1] + lid), z1 + 0.12, z1 + 0.2, d, (120, 92, 76, TRIM_A))
+
+
 def emit_wall(mesh, pl, poly, color, base):
     # 1,5 cm di sovrapposizione: chiude le fessure fra pareti con vertici non coincidenti
     v, i = tri2d(poly.buffer(0.015, join_style="mitre"))
@@ -125,6 +162,18 @@ def emit_wall(mesh, pl, poly, color, base):
     if pl["d"][1] * pl["n"][0] - pl["d"][0] * pl["n"][1] < 0:
         i = i[:, ::-1]
     mesh.add(pos, (*pl["n"], 0), color, np.column_stack([v[:, 0], v[:, 1] - base]), i)
+
+
+def look(b, r):
+    """Carattere della facciata: ogni casa ha proporzioni, infissi, cornici e balconi suoi."""
+    p = lambda k: r.random() < k
+    if b["style"] == "modern":
+        kind = r.choice(["griglia", "francese", "loggia", "nastro", "uffici"], p=[0.30, 0.20, 0.27, 0.13, 0.10])
+        return {"kind": kind, "step": {"griglia": r.uniform(3.0, 3.7), "francese": r.uniform(2.6, 3.1), "loggia": r.uniform(3.2, 3.8), "nastro": r.uniform(3.2, 3.9), "uffici": r.uniform(2.5, 3.0)}[kind],
+                "w": r.uniform(1.5, 2.1), "h": r.uniform(1.35, 1.6), "fh": r.uniform(2.85, 3.05), "frame": int(r.choice([0, 1, 3, 4])), "trim": 0, "blind": int(r.choice([1, 1, 1, 2])),
+                "band": p(0.3), "plinth": p(0.45), "small": int(r.integers(2, 5)) if kind in ("griglia", "francese") and p(0.6) else 0, "crown": p(0.7), "tone": int(r.integers(4))}
+    return {"kind": "casa", "step": r.uniform(2.45, 3.15), "w": r.uniform(0.95, 1.15), "h": r.uniform(1.5, 1.8), "fh": r.uniform(2.95, 3.25), "frame": int(r.choice([0, 0, 2, 0])), "trim": int(r.choice([0, 1, 1, 2])),
+            "blind": 0, "band": p(0.6), "plinth": p(0.55), "shutters": p(0.86), "balcony": p(0.5), "every": int(r.integers(2, 5)), "crown": p(0.8), "small": 0, "quoin": p(0.22), "tone": int(r.integers(4))}
 
 
 class Scene:
@@ -140,11 +189,19 @@ class Scene:
         o = np.moveaxis(mosaic("swissimage*", b, 0.5)[:3], 0, -1).astype(np.float32)
         self.ortho = [Grid(o[..., k], b[0], b[3], 0.5) for k in range(3)]
         pts, ways = osm.load()
-        self.shops = shapely.STRtree([shapely.Point(p) for p, t in pts if "shop" in t or t.get("amenity") in
-                                      ("restaurant", "cafe", "bar", "bank", "pharmacy", "fast_food", "ice_cream", "pub")] or [shapely.Point(0, 0)])
+        eat = ("restaurant", "cafe", "bar", "bank", "pharmacy", "fast_food", "ice_cream", "pub")
+        near = [(shapely.Point(p), t.get("shop") or t["amenity"]) for p, t in pts if "shop" in t or t.get("amenity") in eat]
+        near += [(shapely.Point(np.mean(p, 0)), t.get("shop") or t["amenity"]) for p, t in ways if "shop" in t or t.get("amenity") in eat]
+        self.shops, self.trade = shapely.STRtree([p for p, _ in near]), [SIGNS.get(k) for _, k in near]
         self.roads = shapely.STRtree([shapely.LineString(p) for p, t in ways if t.get("highway") and t.get("tunnel") != "yes"])
         self.castle = next(osm.polygon(p) for p, t in ways if t.get("name") == "Castello Visconteo" and "building" in t).buffer(4)
         self.guide = shapely.LineString(CFG["portici"])
+
+    def sign(self, p, r, reach=14):
+        """Insegna del negozio OSM piu' vicino, altrimenti una generica."""
+        k = self.shops.nearest(shapely.Point(p))
+        t = self.trade[k] if self.shops.geometries[k].distance(shapely.Point(p)) < reach else None
+        return int(t if t is not None else SIGN_ANY + r.integers(8))
 
     def raster(self, e, n):
         c = ((np.asarray(e) - AREA["eMin"]) * 4).astype(int)
@@ -187,6 +244,7 @@ class Scene:
         else:
             b["style"], col, a = "modern", MODERN[r.integers(len(MODERN))], MODERN_A
         b["col"] = (*np.clip(np.array(col) + r.integers(-7, 8), 0, 255), a)
+        b["look"] = look(b, r)
         return b
 
 
@@ -223,6 +281,7 @@ def arcades(sc, blds):
             order.append(s["b"])
     for i, b in enumerate(order):
         b["style"], b["col"] = "trad", (*PIAZZA[i % len(PIAZZA)], PLASTER_A)
+        b["look"] = look(b, b["rng"])
     allp = shapely.union_all([s["strip"] for s in segs]).buffer(0.7, join_style="mitre").buffer(-0.7, join_style="mitre")
     return segs, allp
 
@@ -261,11 +320,11 @@ def civic_tower(b, wins):
         b["planes"].append({**pl, "poly": part, "color": (150, 142, 128, STONE_A)})
         mid = pl["o"] + pl["d"] * (a0 + a1) / 2
         for off in (-1.15, 1.15):
-            wins[b["tile_id"]].append((*(mid + pl["d"] * off), z1 - 2.0, *pl["n"], 1.5, 2.5, W_BELFRY, 0))
-        wins[b["tile_id"]].append((*mid, z1 - 6.0, *pl["n"], 3.0, 3.0, W_CLOCK, 0))
+            wins[b["tile_id"]].append((*(mid + pl["d"] * off), z1 - 2.0, *pl["n"], 1.5, 2.5, W_BELFRY, 0, 0, STONE_RGB))
+        wins[b["tile_id"]].append((*mid, z1 - 6.0, *pl["n"], 3.0, 3.0, W_CLOCK, 0, 0, STONE_RGB))
 
 
-def build_arcades(sc, segs, allp, meshes, wins):
+def build_arcades(sc, segs, allp, meshes, trim, wins):
     front = shapely.MultiLineString([[s["a"], s["c"]] for s in segs])
     foot = shapely.union_all([b.buffer(0.05) for b in {id(s["b"]): s["b"]["fp"] for s in segs}.values()])
     for s in segs:
@@ -285,16 +344,18 @@ def build_arcades(sc, segs, allp, meshes, wins):
             pts = [(c + w / 2, gz - 1.0)] + [(c + np.cos(x) * w / 2, gz + spring + np.sin(x) * rise) for x in t] + [(c - w / 2, gz - 1.0)]
             arcs.append(np.array(pts))
         wall = wall.difference(shapely.union_all([shapely.Polygon(p) for p in arcs]))
-        pf = {"o": s["a"], "d": pl["d"], "n": pl["n"]}
+        # 3 cm avanti rispetto al muro di sopra: le due facce non combattono piu' per la stessa quota
+        pf = {"o": s["a"] + pl["n"] * 0.03, "d": pl["d"], "n": pl["n"]}
         pb = {"o": s["a"] - pl["n"] * 0.55, "d": pl["d"], "n": -pl["n"]}
         emit_wall(mesh, pf, wall, b["col"], b["base"])
         emit_wall(mesh, pb, wall, b["col"], b["base"])
+        band(trim[b["tile_id"]], pf, 0, L, top - 0.16, top + 0.03, 0.09, (*shade(b["col"], 1.1), TRIM_A), -0.05)
         for p in arcs:
             for q0, q1 in zip(p[:-1], p[1:]):
                 e = q1 - q0
                 nn = np.array([-e[1], e[0]]) / max(np.hypot(*e), 1e-9)
                 N = np.append(pl["d"] * nn[0], nn[1])
-                P = [np.append(s["a"] + pl["d"] * q[0] - pl["n"] * k, q[1]) for q, k in ((q0, 0), (q1, 0), (q1, .55), (q0, .55))]
+                P = [np.append(s["a"] + pl["d"] * q[0] - pl["n"] * k, q[1]) for q, k in ((q0, -.03), (q1, -.03), (q1, .55), (q0, .55))]
                 idx = [0, 1, 2, 0, 2, 3]
                 if np.cross(P[1] - P[0], P[2] - P[0]) @ N < 0:
                     idx = idx[::-1]
@@ -328,21 +389,91 @@ def build_arcades(sc, segs, allp, meshes, wins):
             k = int(L // 3.1)
             for j in range(k):
                 pc = p0 + d * (j + 0.5) * L / k
-                wins[b["tile_id"]].append((*pc, gz + 1.45, *n, 2.5, 2.6, W_SHOP, int(b["rng"].integers(256))))
+                sign = sc.sign(pc, b["rng"])
+                wins[b["tile_id"]].append((*pc, gz + 1.4, *n, 2.5, 2.5, W_SHOP, int(b["rng"].integers(256)), 3 | 3 << 8, (232, 222, 204)))
+                wins[b["tile_id"]].append((*pc, gz + 2.95, *n, 2.3, 0.42, W_SIGN, int(b["rng"].integers(256)), sign, (232, 222, 204)))
 
 
-def facades(sc, b, wins):
+def shade(c, k):
+    return tuple(int(x) for x in np.clip(np.array(c[:3], float) * k, 0, 255))
+
+
+def trims(b, mesh, pl, gf, dress):
+    """Marcapiano, cornicione e lesene di una facciata."""
+    lk, poly = b["look"], pl["poly"]
+    u0, _, u1, z1 = poly.bounds
+    if u1 - u0 < 2.2 or z1 - b["base"] < 3.2:
+        return
+    trad = b["style"] == "trad"
+    light = (*shade(b["col"], 1.13), TRIM_A)
+
+    def runs(z):
+        q = poly.intersection(shapely.LineString([(u0 - 1, z), (u1 + 1, z)]))
+        return [(g.bounds[0], g.bounds[2]) for g in getattr(q, "geoms", [q]) if g.geom_type == "LineString" and g.length > 1.2]
+
+    if lk["band"] and not pl.get("carved") and z1 - b["base"] > gf + 2.6:
+        for a, c in runs(b["base"] + gf + 0.12):
+            band(mesh, pl, a - 0.04, c + 0.04, b["base"] + gf + 0.02, b["base"] + gf + 0.22, 0.06, light)
+    # cornicione sotto la gronda: solo dove il bordo superiore e' orizzontale
+    edges = [e for q in getattr(poly, "geoms", [poly]) if q.geom_type == "Polygon" for e in zip(q.exterior.coords[:-1], q.exterior.coords[1:])]
+    for p, q in edges:
+        if lk["crown"] and abs(p[1] - q[1]) < 0.06 and min(p[1], q[1]) > b["base"] + 5 and abs(q[0] - p[0]) > 2 and not poly.contains(shapely.Point((p[0] + q[0]) / 2, min(p[1], q[1]) + 0.1)):
+            a, e, z = min(p[0], q[0]), max(p[0], q[0]), min(p[1], q[1])
+            band(mesh, pl, a - 0.05, e + 0.05, z - (0.34 if trad else 0.22), z - 0.02, 0.16 if trad else 0.07, light if trad else (*shade(b["col"], 0.82), TRIM_A))
+            if trad:
+                band(mesh, pl, a - 0.03, e + 0.03, z - 0.46, z - 0.34, 0.08, light)
+    if trad and lk["quoin"] and dress and z1 - b["base"] > 6:
+        # lesene agli spigoli
+        for a, e in ((u0, u0 + 0.45), (u1 - 0.45, u1)):
+            zt = min(z1 - 0.4, max((k for k in np.arange(b["base"] + 3, z1, 0.5) if poly.contains(shapely.box(a + 0.02, b["base"] + 0.5, e - 0.02, k))), default=0))
+            if zt > b["base"] + 4:
+                band(mesh, pl, a, e, b["base"] - 0.5, zt, 0.045, light)
+
+
+def rooftop(sc, b, mesh):
+    """Comignoli sui tetti di coppi, vani tecnici sui tetti piani."""
+    r, roof = b["rng"], np.array(b["rec"]["roof"])
+    if not len(roof) or b["style"] not in ("trad", "modern") or b["fp"].area < 60 or b["top"] - b["base"] < 5:
+        return
+    n = np.cross(roof[:, 1] - roof[:, 0], roof[:, 2] - roof[:, 0])
+    l = np.linalg.norm(n, axis=1)
+    big = np.argsort(-l)[:6]
+    d = max((pl["d"] for pl in b["planes"]), key=lambda d: 1, default=np.array([1.0, 0]))
+    tris = [(shapely.Polygon(t[:, :2]), t, m) for t, m in zip(roof, n) if abs(m[2]) > 1e-6]
+
+    def height(p):
+        for q, t, m in tris:
+            if q.contains(shapely.Point(p)):
+                return t[0, 2] - ((np.asarray(p) - t[0, :2]) @ m[:2]) / m[2]
+        return None
+
+    for _ in range(int(r.integers(1, 4)) if b["tile"] else int(r.integers(0, 3))):
+        t = roof[r.choice(big)]
+        w = r.dirichlet((2.5, 2.5, 2.5))
+        c = (w @ t)[:2]
+        half = (r.uniform(0.24, 0.42), r.uniform(0.22, 0.3)) if b["tile"] else (r.uniform(0.7, 1.7), r.uniform(0.6, 1.2))
+        z = [height(c + d * i * half[0] + np.array([-d[1], d[0]]) * j * half[1]) for i, j in ((0, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))]
+        if any(x is None for x in z) or max(z) - min(z) > 1.2:
+            continue
+        if b["tile"]:
+            block(mesh, c, half, min(z) - 0.2, max(z) + r.uniform(0.7, 1.2), d, (*shade((206, 190, 168), r.uniform(0.85, 1.08)), TRIM_A), 0.09)
+        elif max(z) - min(z) < 0.05:
+            block(mesh, c, half, min(z) - 0.1, max(z) + r.uniform(0.8, 1.5), d, (*shade((178, 180, 180), r.uniform(0.85, 1.1)), TRIM_A))
+
+
+def facades(sc, b, wins, mesh):
     r, st = b["rng"], b["style"]
     if b["kind"] in ("Flugdach", "Offenes Gebaeude", "Mauer gross", "Treibhaus", "Im Bau") or b["fp"].area < 28 or b["top"] - b["base"] < 3.2:
         return
-    out = wins[b["tile_id"]]
+    out, lk, wall = wins[b["tile_id"]], b["look"], b["col"][:3]
     shutter = int(r.integers(0, 6))
     seed = lambda: int(r.integers(0, 32)) * 8 + shutter
+    code = lk["frame"] | lk["trim"] << 4 | lk["blind"] << 6
     door = (1e9, None)
     has_shop = len(sc.shops.query(b["fp"].buffer(6), predicate="intersects")) > 0
-    fh = {"trad": 3.05, "modern": 2.95}.get(st, 3.2)
-    gf = 3.5 if has_shop else 3.1
-    balcony = r.random() < (0.45 if st == "trad" else 0.6)
+    fh = lk["fh"] if st in ("trad", "modern") else 3.2
+    gf = 3.7 if has_shop else 3.15
+    awning = int(r.integers(4))
     for pl in b["planes"]:
         poly = pl["poly"]
         if poly.is_empty or "color" in pl:
@@ -351,8 +482,10 @@ def facades(sc, b, wins):
         L = u1 - u0
         if L < 1.8 or z1 - b["base"] < 2.4:
             continue
-        step = {"trad": 2.7, "modern": 3.3, "church": 5.5, "castle": 5.0, "tower": 3.0}[st]
+        step = lk["step"] if st in ("trad", "modern") else {"church": 5.5, "castle": 5.0, "tower": 3.0}[st]
         n = max(1, int((L - 0.5) // step)) if L > 2 else 0
+        if st in ("trad", "modern"):
+            trims(b, mesh, pl, gf, L > 5)
         if not n:
             continue
         us = u0 + (np.arange(n) + 0.5) * L / n
@@ -361,8 +494,12 @@ def facades(sc, b, wins):
         cand = []
         carved = pl.get("carved")
         g0 = carved if carved else b["base"] + gf
+        # la facciata sulla strada si apre di piu' di quelle sui cortili
+        mid = shapely.Point(plan[n // 2] + pl["n"])
+        front = sc.roads.geometries[sc.roads.nearest(mid)].distance(mid) < 13
         if st in ("trad", "modern"):
             nf = int((z1 - g0) // fh) + 1
+            bay = L / n
             for f in range(-1, nf):
                 for i in range(n):
                     if f < 0:
@@ -371,19 +508,41 @@ def facades(sc, b, wins):
                         zc = b["base"] + 1.55
                     else:
                         zc = g0 + f * fh + 1.5
-                    t, w, h = (W_TRAD, 1.0, 1.6) if st == "trad" else (W_MOD, min(2.0, L / n - 0.7), 1.45)
+                    if st == "trad":
+                        t, w, h = (W_TRAD if lk["shutters"] else W_PLAIN), lk["w"], lk["h"]
+                        if f >= 0 and lk["balcony"] and front and L > 6 and i % lk["every"] == 1:
+                            t, h, zc = W_BALC, 2.2, zc - 0.3
+                        elif f == nf - 1 and f > 1:
+                            h = min(h, 1.35)
+                    else:
+                        t, w, h = W_MOD, min(lk["w"], bay - 0.7), lk["h"]
+                        if lk["kind"] == "francese":
+                            w, h, zc = min(1.25, bay - 0.7), 2.2, zc - 0.3
+                            t = W_BALCM if i % 2 == f % 2 and front else W_MOD
+                        elif lk["kind"] == "loggia" and f >= 0 and L > 7 and (front or f % 2 == 0) and 0 < i < n - 1:
+                            t, w, h, zc = W_LOGGIA, bay, 2.25, zc - 0.28
+                        elif lk["kind"] == "nastro":
+                            w = bay - 0.22
+                        elif lk["kind"] == "uffici":
+                            w, h = bay - 0.3, 2.0
+                        elif lk["kind"] == "griglia" and front and L > 9 and i % 4 == 1:
+                            t, h, zc = W_BALCM, 2.2, zc - 0.3
+                        if lk["small"] and i % (lk["small"] + 1) == lk["small"] and t == W_MOD:
+                            t, w, h, zc = W_ATTIC, 0.75, 0.95, zc + 0.3
                     if f < 0:
-                        if has_shop:
-                            t, w, h, zc = W_SHOP, min(2.3, L / n - 0.35), 2.5, gz[i] + 1.4
+                        if has_shop and front:
+                            t, w, h, zc = W_SHOP, bay - (0.55 if st == "trad" else 0.3), 2.55, gz[i] + 1.38
                         elif st == "trad":
-                            h = 1.4
-                    elif balcony and L > 6 and (i % 3 == 1 if st == "trad" else i % 2 == 0):
-                        t, h, zc = (W_BALC if st == "trad" else W_BALCM), 2.2, zc - 0.3
+                            t, w, h = (W_TRAD if lk["shutters"] else W_PLAIN), lk["w"], 1.4
+                        elif t in (W_BALCM, W_LOGGIA) or lk["kind"] == "francese":
+                            t, w, h, zc = W_MOD, min(1.5, bay - 0.7), 1.3, b["base"] + 1.75
+                        if st == "modern" and not has_shop and not front and i % 3 == 0 and L > 8:
+                            t, w, h, zc = W_GARAGE, min(2.6, bay - 0.3), 2.3, gz[i] + 1.16
                     cand.append((i, zc, t, w, h))
             if st == "trad":
                 # finestrelle del sottotetto dove non ci sta una finestra intera
                 for i in range(n):
-                    cand.append((i, z1 - 0.75, W_ATTIC, 0.7, 0.6))
+                    cand.append((i, z1 - 0.95, W_ATTIC, 0.7, 0.6))
         elif st == "church":
             hh = z1 - b["base"]
             cand = [(i, b["base"] + hh * 0.62, W_ARCH, 1.1, min(3.2, hh * 0.3)) for i in range(n)]
@@ -396,9 +555,9 @@ def facades(sc, b, wins):
         ii = np.array([c[0] for c in cand])
         zc, w, h = (np.array([c[j] for c in cand], float) for j in (1, 3, 4))
         m = 0.12
-        extra = np.array([0.45 if c[2] in (W_TRAD, W_BALC) else 0 for c in cand])
+        extra = np.array([lk["w"] * 0.45 if c[2] in (W_TRAD, W_BALC) else -0.1 if c[2] == W_LOGGIA else 0 for c in cand])
         ok = shapely.contains(poly, shapely.box(us[ii] - w / 2 - m - extra, zc - h / 2 + 0.05, us[ii] + w / 2 + m + extra, zc + h / 2 + m))
-        shop = np.array([c[2] == W_SHOP for c in cand])
+        shop = np.array([c[2] in (W_SHOP, W_GARAGE) for c in cand])
         ok &= shop | (zc - h / 2 > gz[ii] + 0.35)
         for dist in (0.45, 1.3):
             q = plan[ii] + pl["n"] * dist
@@ -410,7 +569,13 @@ def facades(sc, b, wins):
             if t == W_ATTIC and any(abs(z - z2) < 1.5 for i2, z2 in used if i2 == i):
                 continue
             used.add((i, z))
-            out.append((*plan[i], z, *pl["n"], ww, hh, t, seed()))
+            if t == W_SHOP:
+                out.append((*plan[i], z, *pl["n"], ww, hh, t, seed(), awning | int(r.random() < 0.4) << 8, wall))
+                if r.random() < 0.8:
+                    q = plan[i] + pl["n"] * 0.02
+                    out.append((*q, z + hh / 2 + 0.24, *pl["n"], min(ww, 2.7), 0.44, W_SIGN, seed(), sc.sign(plan[i], r), wall))
+                continue
+            out.append((*plan[i], z, *pl["n"], ww, hh, t, seed(), code, wall))
         # porta d'ingresso sul fronte strada
         if st in ("trad", "modern", "church") and L > 3 and not carved:
             c = plan[n // 2]
@@ -418,10 +583,12 @@ def facades(sc, b, wins):
             dist = sc.roads.geometries[sc.roads.nearest(q)].distance(q)
             z, k = sc.raster(*(c + pl["n"] * 1.0))
             if dist < door[0] and not (k >= 0 and k != b["k"]) and poly.contains(shapely.box(us[n // 2] - .6, gz[n // 2] + .1, us[n // 2] + .6, gz[n // 2] + 2.4)):
-                door = (dist, (*c, gz[n // 2] + 1.15, *pl["n"], 1.15 if st != "church" else 2.0, 2.3 if st != "church" else 3.0, W_DOOR, seed()))
+                hall = st == "modern"
+                door = (dist, (*c, gz[n // 2] + (1.2 if hall else 1.15), *pl["n"], 1.7 if hall else 1.25 if st != "church" else 2.0, 2.4 if hall else 2.3 if st != "church" else 3.0, W_HALL if hall else W_DOOR, seed(), code, wall))
     if door[1]:
         d = np.array(door[1][:3])
-        out[:] = [w for w in out if w[7] == W_DOOR or np.hypot(w[0] - d[0], w[1] - d[1]) > 1.3 + (0.6 if w[7] == W_SHOP else 0) or abs(w[2] - d[2]) > 1.9 or (w[3], w[4]) != tuple(door[1][3:5])]
+        half = door[1][5] / 2 + 0.25
+        out[:] = [w for w in out if w[7] in (W_DOOR, W_HALL) or np.hypot(w[0] - d[0], w[1] - d[1]) > half + w[5] / 2 or abs(w[2] - d[2]) > 1.2 + w[6] / 2 + (0.35 if door[1][7] == W_HALL else 0.1) or (w[3], w[4]) != tuple(door[1][3:5])]
         out.append(door[1])
 
 
@@ -442,7 +609,8 @@ def main():
         b["planes"] = planes(b["rec"], b["fp"])
         blds.append(b)
     pickle.dump(outside, open(CACHE / "ring.pkl", "wb"))
-    walls, roofs, wins = ({t: v() for t in ids} for v in (Mesh, Mesh, list))
+    # le cornici stanno a parte: si vedono ma non fermano nessuno
+    walls, roofs, trim, wins = ({t: v() for t in ids} for v in (Mesh, Mesh, Mesh, list))
     segs, allp = arcades(sc, blds)
     seg_of = {id(s["pl"]): s["top"] for s in segs}
     for b in blds:
@@ -456,7 +624,8 @@ def main():
                     pl["carved"] = seg_of[id(pl)]
             if not pl["poly"].is_empty:
                 emit_wall(walls[b["tile_id"]], pl, pl["poly"], pl.get("color", b["col"]), b["base"])
-        facades(sc, b, wins)
+        facades(sc, b, wins, trim[b["tile_id"]])
+        rooftop(sc, b, trim[b["tile_id"]])
         roof = np.array(b["rec"]["roof"])
         if len(roof):
             n = np.cross(roof[:, 1] - roof[:, 0], roof[:, 2] - roof[:, 0])
@@ -469,17 +638,17 @@ def main():
             col = (*c.astype(int), 255 if b["tile"] else 0)
             roofs[b["tile_id"]].add(roof.reshape(-1, 3)[first], np.repeat(n, 3, 0)[first], col, np.zeros((len(first), 2)), inv.reshape(-1))
     if segs:
-        build_arcades(sc, segs, allp, walls, wins)
+        build_arcades(sc, segs, allp, walls, trim, wins)
     (OUT / "buildings").mkdir(parents=True, exist_ok=True)
     tot = [0, 0, 0]
     for t in ids:
-        w, r = walls[t].done(), roofs[t].done()
-        write(OUT / "buildings" / f"{t[0]}_{t[1]}.glb", {"walls": w, "roofs": r})
-        rec = np.zeros(len(wins[t]), dtype=[("p", "<f4", 3), ("n", "<f4", 2), ("s", "<f4", 2), ("t", "u1"), ("c", "u1"), ("x", "<u2")])
+        w, r, c = walls[t].done(), roofs[t].done(), trim[t].done()
+        write(OUT / "buildings" / f"{t[0]}_{t[1]}.glb", {"walls": w, "roofs": r, "trims": c})
+        rec = np.zeros(len(wins[t]), dtype=[("p", "<f4", 3), ("n", "<f4", 2), ("s", "<f4", 2), ("t", "u1"), ("c", "u1"), ("x", "<u2"), ("w", "u1", 4)])
         for i, x in enumerate(wins[t]):
-            rec[i] = ((x[0] - OE, x[2] - OH, -(x[1] - ON)), (x[3], -x[4]), (x[5], x[6]), x[7], x[8], 0)
+            rec[i] = ((x[0] - OE, x[2] - OH, -(x[1] - ON)), (x[3], -x[4]), (x[5], x[6]), x[7], x[8], x[9], (*x[10], 255))
         rec.tofile(OUT / "buildings" / f"{t[0]}_{t[1]}.win")
-        tot[0] += len(w["idx"]) // 3
+        tot[0] += (len(w["idx"]) + len(c["idx"])) // 3
         tot[1] += len(r["idx"]) // 3
         tot[2] += len(rec)
     from collections import Counter
