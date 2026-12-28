@@ -28,7 +28,7 @@
 | Rapier, veicolo a raggi | Guida stabile e semplice |
 | Aderenza delle gomme calcolata in `car.ts`, a Rapier restano le sospensioni | Il modello di Rapier non distingue gomma che rotola e gomma che striscia: senza, niente derapata controllabile |
 | Derapata assistita (controsterzo parziale, limite all'angolo) | Con la tastiera lo sterzo è tutto o niente: senza aiuto ogni derapata finisce in testacoda |
-| Strisce in un unico nastro da 6.000 tratti | Una sola maglia; le più vecchie lasciano il posto alle nuove |
+| Strisce in un unico nastro da 6.000 tratti, divisi solo sui gradini | Una sola maglia; le più vecchie lasciano il posto alle nuove. Il segno segue il suolo che si vede, non la rampa invisibile che aiuta le ruote a salire sui cordoli |
 | Auto e personaggio modellati nel codice | Nessun modello o licenza esterna; forme inventate, nessuna marca |
 | Volto del personaggio inventato | Partito da foto di riferimento, poi cambiato in capelli, occhi, naso e mandibola: non ritrae una persona. I lineamenti sono misure in `src/game/figure.ts`; le foto non entrano nel repository |
 | Carrozzeria come superficie unica con vetri, fari e giunti proiettati | Riflessi continui e bordi netti con poche maglie; oltre 50 m un modello più leggero |
