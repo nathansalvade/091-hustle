@@ -184,6 +184,7 @@ def look(b, r):
 
 class Scene:
     def __init__(self):
+        self.hung = []
         self.recs = pickle.load(open(CACHE / "buildings.pkl", "rb"))
         g = np.load(CACHE / "ground.npy")
         d = dtm()
@@ -208,6 +209,15 @@ class Scene:
         k = self.shops.nearest(shapely.Point(p))
         t = self.trade[k] if self.shops.geometries[k].distance(shapely.Point(p)) < reach else None
         return int(t if t is not None else SIGN_ANY + r.integers(8))
+
+    def hang(self, p, r, apart=28):
+        """Insegna da appendere in `p`: mai due uguali nei dintorni. Finite le possibilita', la vetrina resta senza."""
+        near = {s for q, s in self.hung if abs(q[0] - p[0]) < apart and abs(q[1] - p[1]) < apart}
+        free = [self.sign(p, r)] + [int(k) for k in SIGN_ANY + r.permutation(8)] + [int(k) for k in r.permutation(SIGN_ANY)]
+        name = next((k for k in free if k not in near), None)
+        if name is not None:
+            self.hung.append((p, name))
+        return name
 
     def raster(self, e, n):
         c = ((np.asarray(e) - AREA["eMin"]) * 4).astype(int)
@@ -395,9 +405,10 @@ def build_arcades(sc, segs, allp, meshes, trim, wins):
             k = int(L // 3.1)
             for j in range(k):
                 pc = p0 + d * (j + 0.5) * L / k
-                sign = sc.sign(pc, b["rng"])
+                sign = sc.hang(pc, b["rng"])
                 wins[b["tile_id"]].append((*pc, gz + 1.4, *n, 2.5, 2.5, W_SHOP, int(b["rng"].integers(256)), 3 | 3 << 8, (232, 222, 204)))
-                wins[b["tile_id"]].append((*pc, gz + 2.95, *n, 2.3, 0.42, W_SIGN, int(b["rng"].integers(256)), sign, (232, 222, 204)))
+                if sign is not None:
+                    wins[b["tile_id"]].append((*pc, gz + 2.95, *n, 2.3, 0.42, W_SIGN, int(b["rng"].integers(256)), sign, (232, 222, 204)))
 
 
 def shade(c, k):
@@ -581,7 +592,10 @@ def facades(sc, b, wins, mesh):
             if t == W_SHOP:
                 out.append((*plan[i], z, *pl["n"], ww, hh, t, seed(), awning | int(r.random() < 0.4) << 8, wall))
                 name = sc.sign(plan[i], r)
-                if name not in named:  # un negozio con piu' vetrine ha un'insegna sola
+                # un negozio con piu' vetrine ha un'insegna sola
+                shop, name = name, None if name in named else sc.hang(plan[i], r)
+                named.add(shop)
+                if name is not None:
                     named.add(name)
                     q = plan[i] + pl["n"] * 0.02
                     out.append((*q, z + hh / 2 + 0.24, *pl["n"], min(ww, 2.7), 0.44, W_SIGN, seed(), name, wall))

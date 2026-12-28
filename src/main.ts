@@ -153,7 +153,7 @@ async function main() {
       const c = new Car(ph, s.x, s.y, s.z, s.yaw, slope(s.x, s.z), CARS[s.type].colors.indexOf(s.color) + CARS[s.type].colors.length * cars.length, s.type);
       scene.add(c.group); cars.push(c); near = [0, c];
     }
-    car = near[1]; heading = null; dials.mount(car.model); if (first) { player.yaw = car.yaw; pitch = 0.09; } car.start(); car.model.driver.add(driver.g); player.setActive(false); sound.door();
+    car = near[1]; heading = null; dials.mount(car.model); if (first) { player.yaw = car.yaw; pitch = car.spec.gaze; } car.start(); car.model.driver.add(driver.g); player.setActive(false); sound.door();
   };
   const leave = () => {
     if (!car) return;
@@ -183,7 +183,7 @@ async function main() {
       return;
     }
     if (act.map) { showMap = !showMap; hud.map(showMap); }
-    if (act.view) { first = !first; if (first && car) { player.yaw = car.yaw; pitch = 0.09; } }
+    if (act.view) { first = !first; if (first && car) { player.yaw = car.yaw; pitch = car.spec.gaze; } }
     if (act.time) hour = (hour + 1) % 24;
     if (act.use) { if (car) leave(); else enter(); }
     if (act.reset && car) {

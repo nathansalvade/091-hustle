@@ -58,6 +58,8 @@ export class Props {
   readonly lamps: THREE.Vector3[] = [];
   private readonly spread: { mesh: THREE.InstancedMesh; all: Float32Array; tall: boolean }[] = [];
   private readonly last = new THREE.Vector2(1e9, 0);
+  private readonly dusk = { value: 0 };
+  private readonly glows: THREE.InstancedMesh[] = [];
   private readonly lights: THREE.PointLight[] = [];
   private readonly mat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
 
@@ -128,6 +130,7 @@ export class Props {
     }
     for (const f of map.fence) for (let i = 1; i < f.length; i++) this.ph.wall(f[i - 1], f[i], map.lakeY - 5, map.lakeY + 7, 0.3, true);
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffd29a, 0, 26, 1.6); this.lights.push(l); this.group.add(l); }
+    this.glow();
   }
 
   /** Tiene nelle maglie solo gli oggetti vicini: panchine e biciclette a mezzo chilometro non si distinguono. */
@@ -142,10 +145,30 @@ export class Props {
     }
   }
 
+  /** Aloni e chiazze di luce dei lampioni lontani: solo i sei piu' vicini hanno una luce vera, gli altri si devono comunque vedere. */
+  private glow() {
+    const n = this.lamps.length, pool = new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), m = new THREE.Matrix4();
+    const material = (halo: boolean) => new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: this.dusk }, polygonOffset: !halo, polygonOffsetFactor: -6, polygonOffsetUnits: -12,
+      vertexShader: halo
+        ? 'varying vec2 vQ; varying float vD,vF; void main(){ vF=1.; vQ=position.xy*2.; vec4 c=viewMatrix*instanceMatrix[3]; vD=length(c.xyz); c.xy+=position.xy*(1.1+vD*.012); gl_Position=projectionMatrix*c; }'
+        : 'varying vec2 vQ; varying float vD,vF; void main(){ vQ=position.xz/8.5; vec4 c=viewMatrix*instanceMatrix*vec4(position,1.); vec3 w=instanceMatrix[3].xyz-cameraPosition; vD=length(w); vF=smoothstep(.008,.05,-w.y/vD); gl_Position=projectionMatrix*c; }', // di taglio il disco sarebbe una riga luminosa
+      fragmentShader: `varying vec2 vQ; varying float vD,vF; uniform float uNight; void main(){
+        float d=max(0.,1.-length(vQ)); ${halo ? 'float a=d*d*d*.75;' : 'float a=d*d*.20*smoothstep(24.,52.,vD);'}
+        gl_FragColor=vec4(vec3(1.,.78,.50)*a*vF*uNight*smoothstep(900.,250.,vD),1.);
+        #include <colorspace_fragment>
+      }`,
+    });
+    const flat = new THREE.InstancedMesh(pool, material(false), n), halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material(true), n);
+    this.lamps.forEach((l, i) => { flat.setMatrixAt(i, m.makeTranslation(l.x, l.y - 5.8, l.z)); halo.setMatrixAt(i, m.makeTranslation(l.x, l.y + 0.2, l.z)); });
+    for (const o of [flat, halo]) { o.frustumCulled = false; o.visible = false; o.renderOrder = 2; this.glows.push(o); this.group.add(o); }
+  }
+
   /** Solo i sei lampioni piu' vicini proiettano luce vera. */
   update(p: THREE.Vector3, night: number) {
     this.night.value = night;
+    this.dusk.value = night; for (const o of this.glows) o.visible = night > 0.03;
     const near = night > 0.05 ? this.lamps.map((l) => [l.distanceToSquared(p), l] as const).sort((a, b) => a[0] - b[0]).slice(0, this.lights.length) : [];
-    this.lights.forEach((l, i) => { l.intensity = near[i] ? 60 * night : 0; if (near[i]) l.position.copy(near[i][1]); });
+    this.lights.forEach((l, i) => { l.intensity = near[i] ? 85 * night : 0; if (near[i]) l.position.copy(near[i][1]); });
   }
 }
