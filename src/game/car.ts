@@ -99,7 +99,7 @@ export class Car {
     let drive = 0, brake = 0; // m/s²
     const gas = a?.gas ?? 0, back = a?.brake ?? 0, hand = a?.handbrake ?? false;
     if (gas > 0) { if (this.speed < -0.6) brake = s.stop * 0.94 * gas; else drive = gas * s.accel * Math.max(0, 1 - (this.speed / s.vmax) ** 2) * Math.min(1, s.launch / Math.max(1, this.speed)); }
-    if (back > 0) { if (this.speed > 0.6) brake = s.stop * back; else drive = -back * 3 * Math.max(0, 1 - this.speed / -MAX_REV); }
+    if (back > 0) { if (this.speed > 0.6) brake = s.stop * back; else drive = -back * mix(5.2, 3, smooth(0.5, 3, -this.speed)) * Math.max(0, 1 - this.speed / -MAX_REV); } // da fermo spinge di piu': deve staccarsi da cordoli e muretti
     if (!gas && !back) brake = a && Math.abs(this.speed) > 0.4 ? 0.5 : 5;
     this.throttle += ((drive ? Math.max(gas, back) : 0) - this.throttle) * 0.15;
     this.box.step(this.speed, this.throttle, this.skid, dt);

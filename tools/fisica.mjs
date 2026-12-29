@@ -39,7 +39,7 @@ for (const [i, name] of ['berlina', 'supercar', 'suv', 'compatta', 'utilitaria',
     // urto contro una facciata: nessun attraversamento, nessun salto
     put(60, 377.8, 1.857); g.advance(0.6); hold('KeyW', true); hold('KeyD', true); let top = 0; for (t = 0; t < 5; t += 1 / 60) { g.advance(1 / 60); top = Math.max(top, c.group.position.y - g.height(c.group.position.x, c.group.position.z)); } hold('KeyW', false); hold('KeyD', false);
     out.urto = { altezzaMax: r(top), dritta: up().y > 0.9 };
-    c.upright(205 + i * 6, g.height(205 + i * 6, -290), -290, 0); // libera la pista per il prossimo
+    c.upright(205 + i * 6, g.height(205 + i * 6, -298), -298, 0); // libera la pista per il prossimo
     return out;
   }, i)));
 }

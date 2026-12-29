@@ -48,6 +48,8 @@ export class Menu {
   settings = loadSettings();
   onPlay = () => {};
   onHome = () => {};
+  /** Sfuma il fondo del pannello finche' sotto c'e' altro da leggere. */
+  private more(c: HTMLElement) { c.classList.toggle('oltre', c.scrollTop + c.clientHeight < c.scrollHeight - 4); }
   onChange: (s: Settings) => void = () => {};
   onHour: (h: number) => void = () => {};
   onSound: (s: MenuSound) => void = () => {};
@@ -77,7 +79,7 @@ export class Menu {
           + group('Tempo', range('hour', 'Ora del giorno', 0, 23.9, 0.1), choice('dayMinutes', 'Durata di un giorno', [[0, 'Ora ferma'], [12, '12 min'], [24, '24 min'], [60, '60 min']])))}
         ${screen('about', 'Dati e licenze', `
           <p><b>Fedeli ai dati.</b> Rilievo, rive, volumi e tetti degli edifici, ortofoto, posizione e altezza degli alberi, strade, nomi, montagne.</p>
-          <p><b>Approssimati.</b> Colore dei muri, finestre, persiane, vetrine e portici, specie degli alberi senza indicazione, altezza dei muretti, forma dell’arredo urbano, posizione delle auto dentro i parcheggi.</p>
+          <p><b>Approssimati.</b> Colore dei muri, finestre, persiane, vetrine e portici, specie degli alberi senza indicazione, lanterne dove la mappa non ne segna, traffico, altezza dei muretti, forma dell’arredo urbano, posizione delle auto dentro i parcheggi.</p>
           <p>Edifici, terreno, ortofoto, LiDAR e modello del paesaggio: <b>© swisstopo</b> (swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D).</p>
           <p>Strade, nomi, sensi unici e arredo: <b>© OpenStreetMap contributors</b>, licenza ODbL 1.0, openstreetmap.org/copyright.</p>
           <p><b>Motore.</b> Three.js (MIT), Rapier (Apache 2.0), Electron ed electron-updater (MIT).</p>
@@ -157,7 +159,7 @@ export class Menu {
     this.root.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.tab === id)));
     this.root.classList.toggle('aperto', !!id);
     const p = this.panel;
-    if (p) { p.querySelector('.corpo')!.scrollTop = 0; this.stops(p)[0]?.focus({ preventScroll: true }); }
+    if (p) { const c = p.querySelector<HTMLElement>('.corpo')!; c.scrollTop = 0; this.more(c); c.onscroll = () => this.more(c); this.stops(p)[0]?.focus({ preventScroll: true }); }
   }
 
   /** Torna indietro di un livello; falso se non c'erano schermate aperte. */
