@@ -10,8 +10,11 @@ import { look, type Look } from './folk';
 import { sit } from './gait';
 import { RAPIER, type Physics } from './physics';
 import { clamp } from './shape';
+import type { Actions } from './input';
 import type { Sight } from './sight';
 
+/** Nessun comando. */
+const REST: Actions = { x: 0, y: 0, lookX: 0, lookY: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, pause: false, reset: false, horn: false, time: 0, zoom: 0 };
 /** Velocita' di crociera per tipo di strada, m/s. */
 const CRUISE: Record<string, number> = { primary: 12.2, secondary: 11, tertiary: 10, residential: 8, unclassified: 8 };
 const RANK: Record<string, number> = { primary: 3, secondary: 2, tertiary: 2 };
@@ -42,7 +45,7 @@ export function network(roads: readonly Road[], closed: (x: number, z: number) =
   return { knots, lanes, prune };
 }
 
-export interface Unit extends Mover { type: CarType; spec: CarSpec; model: CarModel; body: RAPIER.RigidBody; collider: RAPIER.Collider; position: THREE.Vector3; yaw: number; speed: number; path: number[]; s: number; steer: number; tilt: number; roll: number; spin: number[]; stuck: number; horn: number; claim: number; live: boolean; driver: Figure | null; beam: THREE.Mesh; /** auto vera, con sospensioni e peso, dopo che qualcuno l'ha urtata */ car: Car | null; calm: number }
+export interface Unit extends Mover { type: CarType; spec: CarSpec; model: CarModel; body: RAPIER.RigidBody; collider: RAPIER.Collider; position: THREE.Vector3; yaw: number; speed: number; path: number[]; s: number; steer: number; tilt: number; roll: number; spin: number[]; stuck: number; horn: number; claim: number; live: boolean; driver: Figure | null; beam: THREE.Mesh; /** auto vera, con sospensioni e peso, dopo che qualcuno l'ha urtata */ car: Car | null; calm: number; /** corsia verso cui sta manovrando dopo un urto, e da quanto */ home: number; tried: number; back: number }
 interface Block { x: number; z: number; r: number; v: number; ux: number; uz: number; unit: Unit | null; solid: boolean }
 
 /** Alone dei fari sull'asfalto: un velo chiaro davanti all'auto, senza luci vere. */
@@ -91,7 +94,7 @@ export class Traffic {
       const collider = this.ph.world.createCollider(RAPIER.ColliderDesc.roundCuboid(h.x - 0.1, (h.y1 + 0.35 - h.y0) / 2 - 0.1, h.z - 0.1, 0.1).setTranslation(0, (h.y0 + h.y1 + 0.35) / 2 - RIDE, 0).setFriction(0.2), body); collider.setEnabled(false); this.ph.pass(collider);
       const driver = new Figure(looks[i % looks.length]); model.driver.add(driver.g); if (h.x < 0.7) driver.g.scale.setScalar(0.88); sit(driver, 0, spec.cabin.y < 0.2 ? 1 : spec.seat[1] < 0.4 ? 0.35 : 0, spec.floor - spec.seat[1]);
       const beam = new THREE.Mesh(pool, this.beamMat); beam.position.set(0, 0.06 - RIDE, -h.z); beam.renderOrder = 1; model.group.add(beam); model.group.visible = false; model.group.rotation.order = 'YXZ'; this.group.add(model.group);
-      this.units.push({ type, spec, model, body, collider, position: new THREE.Vector3(), yaw: 0, speed: 0, path: [], s: 0, steer: 0, tilt: 0, roll: 0, spin: [0, 0, 0, 0], stuck: 0, horn: 0, claim: -1, live: false, driver, beam, mild: true, car: null, calm: 0 });
+      this.units.push({ type, spec, model, body, collider, position: new THREE.Vector3(), yaw: 0, speed: 0, path: [], s: 0, steer: 0, tilt: 0, roll: 0, spin: [0, 0, 0, 0], stuck: 0, horn: 0, claim: -1, live: false, driver, beam, mild: true, car: null, calm: 0, home: -1, tried: 0, back: 0 });
     });
   }
 
@@ -110,22 +113,34 @@ export class Traffic {
     if (u.car) { u.car.start(); return; }
     u.collider.setEnabled(false); u.body.setTranslation({ x: 0, y: -60, z: 0 }, true);
     const { x, y, z } = u.position, H = this.height, up = new THREE.Vector3(H(x - 1, z) - H(x + 1, z), 2, H(x, z - 1) - H(x, z + 1)).normalize(), c = u.car = new Car(this.ph, x, y, z, u.yaw, up, 0, u.type, u.model);
-    c.start(); c.body.setLinvel({ x: -Math.sin(u.yaw) * u.speed, y: 0, z: -Math.cos(u.yaw) * u.speed }, true); u.claim = -1; u.calm = 0; this.wrecks.push(c);
+    c.start(); c.body.setLinvel({ x: -Math.sin(u.yaw) * u.speed, y: 0, z: -Math.cos(u.yaw) * u.speed }, true); u.claim = u.home = -1; u.calm = u.tried = u.back = 0; this.wrecks.push(c);
   }
   private tidy(u: Unit) { if (!u.car) return; this.wrecks.splice(this.wrecks.indexOf(u.car), 1); u.car.remove(true); u.car = null; }
   /** Dopo l'urto: chi guida aspetta un momento, poi riprende la corsia se e' ancora sulle ruote e girato dalla parte giusta. */
   private recover(u: Unit, dt: number) {
     const c = u.car!; u.position.set(c.position.x, c.position.y - RIDE, c.position.z); u.yaw = c.yaw; u.speed = Math.abs(c.speed);
-    u.calm = u.speed < 0.2 ? u.calm + dt : 0; if (u.calm < 3) return;
-    const { lanes } = this.net, fx = -Math.sin(u.yaw), fz = -Math.cos(u.yaw); let best = 3.2, to = -1;
-    if (new THREE.Vector3(0, 1, 0).applyQuaternion(c.group.quaternion).y > 0.94) for (const i of this.open) {
+    u.calm = u.speed < 0.2 ? u.calm + dt : u.home < 0 ? 0 : u.calm; if (u.calm < 3) return;
+    const { lanes } = this.net, fx = -Math.sin(u.yaw), fz = -Math.cos(u.yaw), upright = new THREE.Vector3(0, 1, 0).applyQuaternion(c.group.quaternion).y > 0.9; let best = 0.75, to = -1;
+    if (upright) for (const i of this.open) {
       const l = lanes[i], s = (u.position.x - l.ax) * l.ex + (u.position.z - l.az) * l.ez, off = Math.abs(-(u.position.x - l.ax) * l.ez + (u.position.z - l.az) * l.ex - l.off);
-      if (s >= 0 && s <= l.len && l.ex * fx + l.ez * fz > 0.75 && off < best) { best = off; to = i; }
+      if (s >= 0 && s <= l.len && l.ex * fx + l.ez * fz > 0.95 && off < best) { best = off; to = i; }
     }
-    if (to >= 0) { const l = lanes[to]; this.tidy(u); u.path = [to]; u.s = (u.position.x - l.ax) * l.ex + (u.position.z - l.az) * l.ez; u.speed = u.stuck = u.tilt = u.roll = u.steer = 0; u.collider.setEnabled(true); this.extend(u); }
-    else if (u.calm > 6 && !this.sight.sees(u.position.x, u.position.y + 1, u.position.z, 2.4)) this.drop(u);
+    if (to >= 0) { const l = lanes[to]; this.tidy(u); u.path = [to]; u.s = (u.position.x - l.ax) * l.ex + (u.position.z - l.az) * l.ez; u.stuck = u.tilt = u.roll = u.steer = 0; u.home = -1; u.collider.setEnabled(true); this.extend(u); return; }
+    // di traverso o fuori corsia: si sceglie la corsia piu' comoda e ci si torna guidando
+    if (upright && u.home < 0 && u.tried < 30) { let cost = 11; for (const i of this.open) { const l = lanes[i], s = clamp((u.position.x - l.ax) * l.ex + (u.position.z - l.az) * l.ez, 0, l.len), k = Math.hypot(l.ax + l.ex * s - l.ez * l.off - u.position.x, l.az + l.ez * s + l.ex * l.off - u.position.z) + 3.5 * (1 - l.ex * fx - l.ez * fz); if (k < cost) { cost = k; u.home = i; } } if (u.home >= 0) c.start(); }
+    if (u.home >= 0) { u.tried += dt; if (u.tried > 30) u.home = -1; }
+    if (u.home < 0 && u.calm > 6 && !this.sight.sees(u.position.x, u.position.y + 1, u.position.z, 2.4)) this.drop(u);
   }
-  private drop(u: Unit) { this.tidy(u); u.model.mend(); u.live = false; u.claim = -1; u.model.group.visible = false; u.collider.setEnabled(false); u.body.setTranslation({ x: 0, y: -60, z: 0 }, true); }
+  /** Comandi di chi manovra per tornare in corsia: piano, con la retromarcia quando davanti e' chiuso o l'angolo e' troppo. */
+  helm(c: Car, dt: number): Actions | null {
+    const u = this.units.find((k) => k.car === c); if (!u || u.home < 0) return null;
+    const l = this.net.lanes[u.home], p = c.position, s = (p.x - l.ax) * l.ex + (p.z - l.az) * l.ez + 6.5, tx = l.ax + l.ex * s - l.ez * l.off - p.x, tz = l.az + l.ez * s + l.ex * l.off - p.z, e = Math.atan2(-tx, -tz) - c.yaw, err = Math.atan2(Math.sin(e), Math.cos(e));
+    const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), clear = (k: number, far: number) => { for (const w of [-0.6, 0.6]) if (this.ph.ray({ x: p.x - fz * w, y: p.y + 0.1, z: p.z + fx * w }, { x: fx * k, y: 0, z: fz * k }, u.spec.half.z + far, c.body) !== null) return false; return true; };
+    u.back = Math.max(0, u.back - dt); if (u.back <= 0 && (Math.abs(err) > 1.15 || !clear(1, 1.4)) && clear(-1, 1.2)) u.back = 1.7;
+    const rev = u.back > 0, go = Math.abs(c.speed) < 2.4, shut = rev ? !clear(-1, 0.7) : !clear(1, 1); if (rev && shut) u.back = 0;
+    return { ...REST, x: clamp(-err * 1.7 * (rev ? -1 : 1), -1, 1), gas: rev || shut || !go ? 0 : 0.35, brake: rev && !shut && go ? 0.45 : 0, handbrake: shut };
+  }
+  private drop(u: Unit) { this.tidy(u); u.model.mend(); u.live = false; u.home = -1; u.claim = -1; u.model.group.visible = false; u.collider.setEnabled(false); u.body.setTranslation({ x: 0, y: -60, z: 0 }, true); }
   clear() { this.units.forEach((u) => this.drop(u)); }
 
   private enter(u: Unit, v: View, first: boolean) {

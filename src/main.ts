@@ -299,7 +299,7 @@ async function main() {
     while (acc >= Physics.STEP) {
       acc -= Physics.STEP;
       wake(); for (const c of cars) if (c.active) c.step(c === car ? act : null, Physics.STEP);
-      for (const c of traffic.wrecks) if (c.active) c.step(null, Physics.STEP);
+      for (const c of traffic.wrecks) if (c.active) c.step(traffic.helm(c, Physics.STEP), Physics.STEP);
       bus.step(Physics.STEP, around, spotted); spai.sense(moving(), Physics.STEP);
       if (!car) { const jump = leap > 0 && player.grounded; player.step({ ...act, jump }, Physics.STEP); leap = jump ? 0 : leap - Physics.STEP; if (player.landed) sound.land(player.landed, soil); else if (player.stepped) sound.step(act.run, soil); }
       ph.world.step();

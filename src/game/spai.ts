@@ -60,8 +60,8 @@ export class SpaiNpc {
     this.posts = [{ pos: this.pos, speed: 0 }, { pos: new THREE.Vector3(), speed: 0 }, { pos: new THREE.Vector3(), speed: 0 }];
     for (const p of this.posts) p.pos.copy(this.pos);
   }
-  /** Aspetto fisso, diverso da quello di chi passa: tuta da lavoro da apprendista. */
-  async load() { this.dress(new Figure(await look('operaio'), [new THREE.Color(0xc9672a), new THREE.Color(0x2c3a4e)])); }
+  /** Aspetto fisso: un allievo con la maglia arancione, colore che nessun passante porta. */
+  async load() { this.dress(new Figure(await look('studente'), [new THREE.Color(0xe0701c), new THREE.Color(0x2c3a4e)])); }
   dress(f: Figure) { this.figure = f; f.g.name = SPAI_NPC; f.g.userData.ragdoll = true; this.group.add(f.g); this.stand(); }
   get ready() { return !!this.figure; }
   get down() { return this.phase === 'cade' || this.phase === 'si alza'; }

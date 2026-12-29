@@ -36,7 +36,7 @@ const jobs = {
       const b = g.bus, side = k % 2 ? 1 : -1, yaw = b.yaw + side * (0.6 + (k % 4) * 0.5), x = b.position.x + Math.sin(yaw) * 14, z = b.position.z + Math.cos(yaw) * 14; if (!roomy(x, z, yaw)) { g.advance(6, 1 / 30); continue; }
       const r = hit('autobus', x, z, yaw, 8 + (k % 4) * 6, 14); r.fermo = +(b.speed.toFixed(1)); r.sfasato = +Math.hypot(b.body.translation().x - b.position.x, b.body.translation().z - b.position.z).toFixed(2); for (let i = 0; i < 40; i++) { g.advance(0.25, 1 / 30); if (i === 8) g.car.upright(x, g.height(x, z), z, yaw); } r.riparte = b.speed > 0.5 || b.phase !== 'corsa'; out.push(r);
     }
-    for (let k = 0, n = 0; k < 40 && n < 9; k++) { g.draw(); g.advance(1, 1 / 30); const u = g.traffic.live.filter((u) => !u.car)[k % Math.max(1, g.traffic.live.length)]; if (!u) continue; const a = u.yaw + 1.2 + (k % 3), x = u.position.x + Math.sin(a) * 9, z = u.position.z + Math.cos(a) * 9; if (!roomy(x, z, a)) continue; const r = hit('traffico', x, z, a, 10 + (n % 3) * 6, 9); r.sveglia = +!!u.car; for (let i = 0; i < 8; i++) { g.advance(1, 1 / 30); g.draw(); } r.riparte = !u.car; out.push(r); n++; }
+    for (let k = 0, n = 0; k < 40 && n < 9; k++) { g.draw(); g.advance(1, 1 / 30); const u = g.traffic.live.filter((u) => !u.car)[k % Math.max(1, g.traffic.live.length)]; if (!u) continue; const a = u.yaw + 1.2 + (k % 3), x = u.position.x + Math.sin(a) * 9, z = u.position.z + Math.cos(a) * 9; if (!roomy(x, z, a)) continue; const r = hit('traffico', x, z, a, 10 + (n % 3) * 6, 9); r.sveglia = +!!u.car; for (let i = 0; i < 100 && (i < 20 || u.car); i++) { g.advance(0.1 - 1e-9, 1 / 30); g.drawBy(0.1); } r.riparte = !u.car; out.push(r); n++; }
     return out;
   },
 };
