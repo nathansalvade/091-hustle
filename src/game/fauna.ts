@@ -45,8 +45,10 @@ export class Fauna {
   readonly group = new THREE.Group();
   readonly all: Animal[] = [];
   limit = 0;
+  /** Uno stormo si e' appena alzato in volo. */
+  onFlush: (x: number, z: number) => void = () => {};
   private readonly r = random(77); private readonly a = new THREE.Vector3(); private readonly b = new THREE.Vector3(); private readonly frustum = new THREE.Frustum(); private readonly m = new THREE.Matrix4(); private readonly ball = new THREE.Sphere(new THREE.Vector3(), 1);
-  private readonly flocks = [0, 1].map(() => ({ x: 1e9, z: 1e9 })); private readonly shore: { x: number; z: number }[] = []; private near: Node[] = []; private seen = new THREE.Vector2(1e9, 0);
+  private readonly flocks = [0, 1].map(() => ({ x: 1e9, z: 1e9 })); private readonly shore: { x: number; z: number }[] = []; private near: Node[] = []; private tick = 0; private seen = new THREE.Vector2(1e9, 0);
 
   constructor(private readonly ph: Physics, private readonly crowd: Crowd, private readonly nodes: readonly Node[], private readonly calm: ReadonlySet<Node>, lake: readonly (readonly (readonly [number, number])[])[], private readonly lakeY: number, private readonly height: (x: number, z: number) => number, private readonly closed: (x: number, z: number) => boolean) {
     LAKE.value = lakeY;
@@ -64,13 +66,14 @@ export class Fauna {
 
   update(dt: number, v: View) {
     if (!this.all.length) return;
+    this.tick++;
     v.camera.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.m.multiplyMatrices(v.camera.projectionMatrix, this.m.copy(v.camera.matrixWorld).invert()));
     if (Math.hypot(this.seen.x - v.x, this.seen.y - v.z) > 15) { this.seen.set(v.x, v.z); this.near = this.nodes.filter((n) => Math.abs(n.x - v.x) < 90 && Math.abs(n.z - v.z) < 90 && !this.closed(n.x, n.z)); }
     const count: Record<string, number> = {};
     for (const a of this.all) {
       const i = count[a.kind] = (count[a.kind] ?? 0) + 1; if (i > Math.ceil(MOST[a.kind] * this.limit) || this.limit === 0) { this.gone(a); continue; }
       const far = Math.hypot(a.pos.x - v.x, a.pos.z - v.z); if (a.live && far > (a.kind === 'swans' || a.kind === 'ducks' || a.kind === 'gulls' ? 190 : 110)) this.gone(a);
-      if (!a.live) { if (dt > 0) this.enter(a, v); if (!a.live) continue; }
+      if (!a.live) { if (dt > 0 && (this.tick + this.all.indexOf(a)) % 6 === 0) this.enter(a, v); if (!a.live) continue; }
       if (dt > 0) { const h = Math.min(dt, 0.1); a.time += h; a.timer -= h; this[a.kind](a, h, v); if (!a.live) continue; }
       this.show(a, v);
     }
@@ -84,6 +87,7 @@ export class Fauna {
     let best: { x: number; z: number } | null = null, d = reach; const me = v.player && v.player.model.g.visible ? v.player : null;
     if (me) { const q = me.pos.distanceTo(p) / (0.55 + Math.min(1, me.speed / 4)); if (q < d) { d = q; best = me.pos; } }
     for (const c of v.cars) if (Math.abs(c.speed) > 1) { const q = Math.hypot(c.position.x - p.x, c.position.z - p.z) / (1.2 + Math.abs(c.speed) / 8); if (q < d) { d = q; best = c.position; } }
+    if (v.horn) { const q = Math.hypot(v.horn.x - p.x, v.horn.z - p.z) / 6; if (q < d) best = v.horn; }
     return best;
   }
   private walk(a: Animal, dt: number, want: number, turn: number) {
@@ -138,7 +142,7 @@ export class Fauna {
     if (this.threat(a.pos, v, 3.2)) {
       // il primo che si alza porta con se' lo stormo in un'altra piazzola
       let n: { x: number; z: number } | null = null; for (let i = 0; i < 30 && !n; i++) { const c = this.near[Math.floor(this.r() * this.near.length)], d = c ? Math.hypot(c.x - a.pos.x, c.z - a.pos.z) : 0; if (c && d > 14 && d < 45 && this.calm.has(c) && this.plaza(c.x, c.z)) n = c; }
-      if (n) { f.x = n.x; f.z = n.z; }
+      if (n) { f.x = n.x; f.z = n.z; } this.onFlush(a.pos.x, a.pos.z);
       for (const o of this.all) if (o.kind === 'doves' && o.live && o.group === a.group && o.mood !== 'vola') { const g = this.r() * TAU, d = Math.sqrt(this.r()) * 2.8, x = n ? n.x + Math.cos(g) * d : o.pos.x, z = n ? n.z + Math.sin(g) * d : o.pos.z; o.from.copy(o.pos); o.goal.set(x, this.height(x, z), z); o.span = 2.2 + o.from.distanceTo(o.goal) / 9 + this.r() * 0.9; o.timer = o.span; o.mood = 'vola'; }
       return;
     }

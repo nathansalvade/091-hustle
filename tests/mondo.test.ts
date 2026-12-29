@@ -15,7 +15,7 @@ const read = <T>(p: string) => JSON.parse(file(p).toString()) as T;
 const meta = read<WorldMeta>('world.json'), map = read<MapData>('map.json'), props = read<PropsData>('props.json');
 const heights = new HeightMap(meta.tileSize);
 for (const [ix, iz] of meta.tiles) { const b = file(`ground/${ix}_${iz}.bin`); heights.add(new HeightTile(ix, iz, meta.tileSize, new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)))); }
-const idle = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
+const idle = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, zoom: 0, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
 
 describe('dati', () => {
   it('le aperture hanno record interi, misure plausibili e non si accavallano', () => {

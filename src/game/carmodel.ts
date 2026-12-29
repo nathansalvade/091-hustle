@@ -62,6 +62,8 @@ export class Dials {
   }
 }
 
+/** Scrive solo la profondita' delle ombre: nell'immagine non lascia nulla. Fa l'ombra di un modello intero con quello medio. */
+export const GHOST = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
 /** Ombra morbida sotto il pianale: tiene l'auto attaccata alla strada anche all'ombra. */
 export const SHADE = (() => { const n = 64, d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const e = (v: number) => smooth(0, 0.3, 1 - Math.abs((v / (n - 1)) * 2 - 1)); d[(y * n + x) * 4 + 3] = 215 * e(x) * e(y); } const t = new THREE.DataTexture(d, n, n); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); })();
 const VEIL = { color: 0x5f6468, transparent: true, opacity: 0, depthWrite: false, roughness: 0.4, metalness: 0.6 };
@@ -77,6 +79,8 @@ export class CarModel {
   private readonly wheels: { hub: THREE.Group; roll: THREE.Group; veil: THREE.Object3D }[] = [];
   private readonly wheel = new THREE.Group();
   private readonly veil = new THREE.MeshStandardMaterial(VEIL);
+  /** Ombra morbida di contatto: senza, un'auto gia' all'ombra sembra sospesa. */
+  readonly shade: THREE.Mesh;
   private readonly own: THREE.Material[] = [this.veil];
 
   /** Senza forme caricate restano i soli gruppi: basta alla fisica e ai test. */
@@ -88,11 +92,12 @@ export class CarModel {
       flip.add(roll); hub.add(flip); near.add(hub); this.wheels.push({ hub, roll, veil: new THREE.Object3D() });
     }
     lod.addLevel(near, 0); lod.position.y = -RIDE; this.group.add(lod);
+    this.shade = new THREE.Mesh(new THREE.PlaneGeometry(s.half.x * 2 + 0.55, s.half.z * 2 + 0.45).rotateX(-Math.PI / 2).translate(0, 0.05, 0), SHADE); lod.add(this.shade);
     if (!k) return;
     const paint = coachwork({ paint: new THREE.Color(s.colors[i % s.colors.length]), lamps: this.lamps }), glass = coachwork({ glass: true, lamps: this.lamps }), tag = new THREE.MeshStandardMaterial({ map: plateTexture(i), roughness: 0.5 });
     this.own.push(paint, glass, tag);
     const add = (to: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, cast = false) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; to.add(o); return o; };
-    add(near, k.corpo, paint, true); add(near, k.vetri, glass).renderOrder = 2; if (k.targhe) add(near, k.targhe, tag);
+    add(near, k.corpo, paint); add(near, k.medio, GHOST, true).receiveShadow = false; add(near, k.vetri, glass).renderOrder = 2; if (k.targhe) add(near, k.targhe, tag);
     if (k.volante && k.data.volante) { add(this.wheel, k.volante, paint); this.wheel.position.set(...k.data.volante); this.wheel.rotation.order = 'XZY'; this.wheel.rotation.x = -0.4; }
     if (k.data.quadro) this.dials.set(...k.data.quadro);
     const disc = new THREE.CircleGeometry(s.radius * 0.66, 28).rotateY(Math.PI / 2).translate(s.tyre * 0.47, 0, 0);
@@ -112,6 +117,6 @@ export class CarModel {
     this.veil.opacity = fast * 0.82; this.wheel.rotation.z = steer * 4;
   }
   /** Libera materiali e targa; le forme restano, le usano anche le altre auto. */
-  dispose() { for (const m of this.own) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); } }
+  dispose() { this.shade.geometry.dispose(); for (const m of this.own) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); } }
   light(front: number, rear: number) { this.lamps.value.set(front, rear); }
 }

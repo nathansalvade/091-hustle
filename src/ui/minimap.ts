@@ -27,16 +27,21 @@ export function streetAt(roads: Road[], x: number, z: number, max = 18): string 
 }
 
 export class Minimap {
+  readonly bounds: { x0: number; z0: number; w: number; h: number };
   private readonly base = document.createElement('canvas');
-  private readonly x0: number;
-  private readonly z0: number;
-  constructor(meta: WorldMeta, private readonly map: MapData, props: PropsData, prints: [number, number][][]) {
-    const a = meta.area, o = meta.origin;
-    this.x0 = a.eMin - o.e; this.z0 = -(a.nMax - o.n);
-    this.base.width = (a.eMax - a.eMin) * S; this.base.height = (a.nMax - a.nMin) * S;
+  constructor(meta: WorldMeta, private readonly map: MapData, private readonly props: PropsData, private readonly prints: [number, number][][]) {
+    const a = meta.area, o = meta.origin, b = this.bounds = { x0: a.eMin - o.e, z0: -(a.nMax - o.n), w: a.eMax - a.eMin, h: a.nMax - a.nMin };
+    this.base.width = b.w * S; this.base.height = b.h * S;
     const g = this.base.getContext('2d')!;
-    g.fillStyle = '#dfe3d2'; g.fillRect(0, 0, this.base.width, this.base.height);
-    g.setTransform(S, 0, 0, S, -this.x0 * S, -this.z0 * S);
+    g.setTransform(S, 0, 0, S, -b.x0 * S, -b.z0 * S);
+    this.land(g); this.names(g, 6);
+  }
+
+  /** Disegno vettoriale della citta', in metri: la tela decide la scala. */
+  private land(g: CanvasRenderingContext2D) {
+    const { map, props, prints, bounds: b } = this;
+    g.save(); g.beginPath(); g.rect(b.x0, b.z0, b.w, b.h); g.clip();
+    g.fillStyle = '#dfe3d2'; g.fillRect(b.x0, b.z0, b.w, b.h);
     const path = (p: [number, number][]) => { g.beginPath(); p.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); };
     g.fillStyle = '#8fc3dc'; map.lake.forEach((p) => { path(p); g.fill(); });
     g.fillStyle = '#b9ad98'; map.decks.forEach((d) => { path(d.o); g.fill(); });
@@ -51,51 +56,76 @@ export class Minimap {
     g.fillStyle = '#c3b3a2'; g.strokeStyle = '#9c8c7c'; g.lineWidth = 0.4;
     prints.forEach((p) => { path(p); g.closePath(); g.fill(); g.stroke(); });
     g.strokeStyle = '#55524c'; g.lineWidth = 1.2; props.rails.forEach((r) => { path(r); g.stroke(); });
-    this.names(g, roads);
-    g.textAlign = 'center'; g.font = 'bold 7px system-ui, sans-serif'; g.lineWidth = 2; g.strokeStyle = '#ffffffdd'; g.fillStyle = '#7a2b1c';
-    const seen: string[] = [];
-    for (const [name, x, z] of props.labels) { const n = mapLabel(name); if (seen.includes(n)) continue; seen.push(n); const t = n.length > 28 ? `${n.slice(0, 26)}…` : n; g.strokeText(t, x, z); g.fillText(t, x, z); }
+    g.restore();
   }
 
-  private names(g: CanvasRenderingContext2D, roads: Road[]) {
-    g.font = '600 6px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const put: [string, number, number][] = [];
-    const len = (r: Road) => r.p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - r.p[i - 1][0], q[1] - r.p[i - 1][1]) : 0), 0);
-    for (const r of [...roads].sort((a, b) => len(b) - len(a))) {
-      if (!r.n || len(r) < g.measureText(r.n).width * 0.8) continue;
+  /** Nomi di vie e luoghi alti `t` metri: chi non trova posto aspetta che si ingrandisca. */
+  private names(g: CanvasRenderingContext2D, t: number) {
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    const taken: [number, number, number][] = [];
+    /** Una scritta occupa una fila di dischi: due scritte non si toccano, nemmeno in diagonale. */
+    const place = (x: number, z: number, a: number, w: number) => {
+      const n = Math.max(1, Math.round(w / t / 0.9)), l = Array.from({ length: n }, (_, i) => { const s = n === 1 ? 0 : ((i / (n - 1)) - 0.5) * (w - t); return [x + Math.cos(a) * s, z + Math.sin(a) * s, t * 0.72] as [number, number, number]; });
+      if (l.some(([x1, z1, r]) => taken.some(([x2, z2, q]) => Math.hypot(x1 - x2, z1 - z2) < r + q))) return false;
+      taken.push(...l); return true;
+    };
+    const put: [string, number, number][] = [], len = (r: Road) => r.p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - r.p[i - 1][0], q[1] - r.p[i - 1][1]) : 0), 0);
+    g.font = `600 ${t}px Jost, 'Segoe UI', system-ui, sans-serif`;
+    for (const [r, l] of this.map.roads.filter((r) => r.n && !r.u).map((r) => [r, len(r)] as const).sort((a, b) => b[1] - a[1])) {
+      const w = g.measureText(r.n).width; if (l < w * 0.8) continue;
       let best = 0, k = 1;
-      for (let i = 1; i < r.p.length; i++) { const l = Math.hypot(r.p[i][0] - r.p[i - 1][0], r.p[i][1] - r.p[i - 1][1]); if (l > best) { best = l; k = i; } }
+      for (let i = 1; i < r.p.length; i++) { const d = Math.hypot(r.p[i][0] - r.p[i - 1][0], r.p[i][1] - r.p[i - 1][1]); if (d > best) { best = d; k = i; } }
       const [a, b] = [r.p[k - 1], r.p[k]], x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2;
-      if (put.some(([n, px, pz]) => Math.hypot(px - x, pz - z) < (n === r.n ? 160 : 16))) continue;
+      if (x < this.bounds.x0 || x > this.bounds.x0 + this.bounds.w || z < this.bounds.z0 || z > this.bounds.z0 + this.bounds.h) continue;
+      if (put.some(([n, px, pz]) => n === r.n && Math.hypot(px - x, pz - z) < t * 27)) continue;
+      let q = Math.atan2(b[1] - a[1], b[0] - a[0]); if (Math.cos(q) < 0) q += Math.PI;
+      if (!place(x, z, q, w)) continue;
       put.push([r.n, x, z]);
-      let t = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      if (Math.cos(t) < 0) t += Math.PI;
-      g.save(); g.translate(x, z); g.rotate(t); g.lineWidth = 1.6; g.strokeStyle = '#ffffffcc'; g.strokeText(r.n, 0, 0); g.fillStyle = '#2f2c28'; g.fillText(r.n, 0, 0); g.restore();
+      g.save(); g.translate(x, z); g.rotate(q); g.lineWidth = t * 0.27; g.strokeStyle = '#ffffffd8'; g.strokeText(r.n, 0, 0); g.fillStyle = '#2f2c28'; g.fillText(r.n, 0, 0); g.restore();
+    }
+    g.font = `700 ${t * 1.08}px Jost, 'Segoe UI', system-ui, sans-serif`; g.lineWidth = t * 0.32; g.strokeStyle = '#ffffffe0'; g.fillStyle = '#7a2b1c';
+    const seen = new Set<string>();
+    for (const [name, x, z] of this.props.labels) {
+      const n = mapLabel(name); if (seen.has(n) || x < this.bounds.x0 || x > this.bounds.x0 + this.bounds.w) continue;
+      const s = n.length > 28 ? `${n.slice(0, 26)}…` : n; if (!place(x, z, 0, g.measureText(s).width)) continue;
+      seen.add(n); g.strokeText(s, x, z); g.fillText(s, x, z);
     }
   }
 
-  /** `look`: direzione della telecamera, disegnata come un cono davanti alla freccia. */
-  draw(c: HTMLCanvasElement, x: number, z: number, yaw: number, metres: number, cars: { x: number; z: number }[], fit = false, look: number | null = null) {
-    const g = c.getContext('2d')!, w = c.width, h = c.height;
-    const k = fit ? Math.min(w / this.base.width, h / this.base.height) * S : w / metres;
-    const cx = fit ? this.x0 + this.base.width / S / 2 : x, cz = fit ? this.z0 + this.base.height / S / 2 : z;
+  /** Foglio della mappa grande: `k` pixel per metro, `d` densita' dello schermo. */
+  sheet(c: HTMLCanvasElement, x: number, z: number, k: number, d: number) {
+    const g = c.getContext('2d')!;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#cfd6c4'; g.fillRect(0, 0, c.width, c.height);
+    g.setTransform(k, 0, 0, k, c.width / 2 - x * k, c.height / 2 - z * k);
+    this.land(g); this.names(g, (13 * d) / k);
+  }
+
+  /** Minimappa centrata su chi gioca, larga `metres`. `look`: direzione della telecamera, disegnata come un cono davanti alla freccia. */
+  draw(c: HTMLCanvasElement, x: number, z: number, yaw: number, metres: number, cars: { x: number; z: number }[], look: number | null = null) {
+    const g = c.getContext('2d')!, w = c.width, h = c.height, k = w / metres, b = this.bounds;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#cfd6c4'; g.fillRect(0, 0, w, h);
     g.imageSmoothingQuality = 'high';
-    g.setTransform(k, 0, 0, k, w / 2 - cx * k, h / 2 - cz * k);
-    g.drawImage(this.base, this.x0, this.z0, this.base.width / S, this.base.height / S);
-    // sulla minimappa i simboli seguono la tela, non lo schermo: restano della stessa grandezza a ogni zoom
-    const px = (fit ? devicePixelRatio * 1.5 : w / 200) / k;
+    g.setTransform(k, 0, 0, k, w / 2 - x * k, h / 2 - z * k);
+    g.drawImage(this.base, b.x0, b.z0, b.w, b.h);
+    // i simboli seguono la tela, non lo schermo: restano della stessa grandezza a ogni zoom
+    this.marks(g, w / 2 - x * k, h / 2 - z * k, k, w / 200, { x, z, yaw }, cars, look);
+  }
+
+  /** Auto e freccia di chi gioca; `size`: pixel per unita' di simbolo. */
+  marks(g: CanvasRenderingContext2D, ox: number, oz: number, k: number, size: number, me: { x: number; z: number; yaw: number }, cars: { x: number; z: number }[], look: number | null = null) {
+    const px = size / k;
+    g.setTransform(k, 0, 0, k, ox, oz); g.lineJoin = 'round';
     g.fillStyle = '#1f6fb2'; g.strokeStyle = '#fff'; g.lineWidth = 1.2 * px;
     for (const a of cars) { g.beginPath(); g.arc(a.x, a.z, 3.2 * px, 0, 7); g.fill(); g.stroke(); }
-    g.translate(x, z);
+    g.translate(me.x, me.z);
     if (look !== null) { // dove guarda la telecamera, che in auto e' libera dalla direzione di marcia
       const f = g.createRadialGradient(0, 0, 0, 0, 0, 46 * px); f.addColorStop(0, '#07192a66'); f.addColorStop(1, '#07192a00');
       g.save(); g.rotate(-look); g.fillStyle = f; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 46 * px, -Math.PI / 2 - 0.62, -Math.PI / 2 + 0.62); g.closePath(); g.fill(); g.restore();
     }
-    g.rotate(-yaw);
+    g.rotate(-me.yaw);
     g.beginPath(); g.moveTo(0, -9 * px); g.lineTo(6 * px, 7 * px); g.lineTo(0, 4 * px); g.lineTo(-6 * px, 7 * px); g.closePath();
-    g.fillStyle = '#d3202a'; g.strokeStyle = '#fff'; g.lineJoin = 'round'; g.lineWidth = 3 * px; g.stroke(); g.fill();
+    g.fillStyle = '#d3202a'; g.strokeStyle = '#fff'; g.lineWidth = 3 * px; g.stroke(); g.fill();
   }
 
   get roads() { return this.map.roads; }

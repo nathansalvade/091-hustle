@@ -1,5 +1,5 @@
 // Misure di guida senza disegnare: contatto delle ruote, assetto, cordoli, frenata e stabilita' della telecamera.
-// node tools/fisica.mjs [berlina|supercar|suv...]
+// node tools/fisica.mjs [berlina|supercar|suv|compatta|utilitaria|furgone...]
 import { createRequire } from 'node:module';
 import { preview } from 'vite';
 
@@ -13,7 +13,8 @@ await page.goto(`${server.resolvedUrls.local[0]}?manuale=1`);
 await page.waitForFunction(() => document.documentElement.dataset.pronto, null, { timeout: 120000 });
 await page.click('#play');
 await page.evaluate(() => { window.__gioco.input.lock = () => {}; });
-for (const [i, name] of ['berlina', 'supercar', 'suv'].entries()) {
+await page.evaluate(() => { const g = window.__gioco; g.menu.settings.traffic = 'assente'; ['compatta', 'utilitaria', 'furgone'].forEach((t, i) => g.spawn(t, 205 + i * 6, -290, 0)); });
+for (const [i, name] of ['berlina', 'supercar', 'suv', 'compatta', 'utilitaria', 'furgone'].entries()) {
   if (only.length && !only.includes(name)) continue;
   console.log(name, JSON.stringify(await page.evaluate((i) => {
     const g = window.__gioco, c = g.cars[i], V = g.THREE.Vector3, hold = (k, on) => g.input.hold(k, on), tap = (k) => { hold(k, true); g.advance(0.02); hold(k, false); }, out = {}, r = (v, n = 3) => +v.toFixed(n);
@@ -27,7 +28,7 @@ for (const [i, name] of ['berlina', 'supercar', 'suv'].entries()) {
     let t = 0, calm = 0; const y0 = []; while (t < 4 && calm < 0.25) { g.advance(1 / 60); t += 1 / 60; y0.push(c.group.position.y); calm = y0.length > 1 && Math.abs(y0.at(-1) - y0.at(-2)) < 0.0004 ? calm + 1 / 60 : 0; }
     out.assestamento = r(t - calm, 2); out.rimbalzo = r(Math.max(...y0.slice(25)) - y0.at(-1)); out.ruote = gaps().map((v) => r(v)); out.quota = r(c.group.position.y - g.height(60, 377.8));
     // accelerazione e frenata
-    const pitch = []; hold('KeyW', true); t = 0; while (c.speed < 13.9 && t < 12) { g.advance(1 / 60); t += 1 / 60; pitch.push(nose().y); } out.da0a50 = r(t, 1); out.dove = [c.group.position.x, c.group.position.z, c.speed].map((v) => r(v, 1)); hold('KeyW', false);
+    const pitch = []; hold('KeyW', true); t = 0; while (c.speed < 13.9 && t < 14) { g.advance(1 / 60); t += 1 / 60; pitch.push(nose().y); } out.da0a50 = r(t, 1); out.dove = [c.group.position.x, c.group.position.z, c.speed].map((v) => r(v, 1)); hold('KeyW', false);
     const a = c.group.position.clone(), v0 = c.speed; hold('KeyS', true); t = 0; const dive = []; while (c.speed > 0.6 && t < 8) { g.advance(1 / 60); t += 1 / 60; dive.push(nose().y); } hold('KeyS', false); out.frenata = [r(v0 * 3.6, 0), r(a.distanceTo(c.group.position), 1)];
     out.beccheggio = [r(Math.max(...pitch) - Math.min(...pitch)), r(Math.max(...dive) - Math.min(...dive))];
     // marciapiede preso di traverso a circa 25 km/h, poi telecamera: scatti verticali per fotogramma
@@ -38,6 +39,7 @@ for (const [i, name] of ['berlina', 'supercar', 'suv'].entries()) {
     // urto contro una facciata: nessun attraversamento, nessun salto
     put(60, 377.8, 1.857); g.advance(0.6); hold('KeyW', true); hold('KeyD', true); let top = 0; for (t = 0; t < 5; t += 1 / 60) { g.advance(1 / 60); top = Math.max(top, c.group.position.y - g.height(c.group.position.x, c.group.position.z)); } hold('KeyW', false); hold('KeyD', false);
     out.urto = { altezzaMax: r(top), dritta: up().y > 0.9 };
+    c.upright(205 + i * 6, g.height(205 + i * 6, -298), -298, 0); // libera la pista per il prossimo
     return out;
   }, i)));
 }

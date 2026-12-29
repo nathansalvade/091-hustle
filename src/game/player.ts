@@ -20,6 +20,8 @@ export class Player {
   speed = 0;
   grounded = false;
   stepped = false;
+  /** Forza dell'ultimo atterraggio in questo passo, 0 se i piedi erano gia' a terra. */
+  landed = 0;
   private vy = 0;
   private phase = 0; // cicli di due passi
   private facing = 0;
@@ -64,10 +66,11 @@ export class Player {
     if (a.jump && this.grounded) this.ctrl.disableSnapToGround(); else if (this.vy <= 0) this.ctrl.enableSnapToGround(0.45);
     this.ctrl.computeColliderMovement(this.collider, { x: this.vel.x * dt, y: this.vy * dt, z: this.vel.z * dt });
     const m = this.ctrl.computedMovement();
+    if (this.vy > 0 && m.y < this.vy * dt * 0.3) this.vy = 0; // testa contro un arco o un soffitto: si ricade subito
     this.grounded = this.ctrl.computedGrounded();
     this.pos.x += m.x; this.pos.y += m.y; this.pos.z += m.z;
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y + STAND, z: this.pos.z });
-    this.speed = Math.hypot(m.x, m.z) / dt;
+    this.speed = Math.hypot(m.x, m.z) / dt; this.landed = air && this.grounded && fell < -2.5 ? Math.min(1, -fell / 9) : 0;
     if (len > 0.05) {
       const want = Math.atan2(-tx, -tz);
       let d = want - this.facing; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -81,6 +84,12 @@ export class Player {
     n.phase = this.phase; n.time += dt; n.facing = from + turn * dt; this.facing = n.facing; n.vy = this.vy;
     n.speed += (this.speed - n.speed) * soft(10); n.turn += (turn - n.turn) * soft(7); n.air += (+!this.grounded - n.air) * soft(this.grounded ? 22 : 12); if (n.air < 0.02) n.air = 0;
     n.land = air && this.grounded && fell < -2.5 ? Math.min(1, -fell / 7) : n.land * (1 - soft(8)); if (n.land < 0.01) n.land = 0;
+  }
+
+  /** Oscillazione della testa a ogni passo, in metri: verticale e di lato. Nulla da fermi e in aria. */
+  sway(): readonly [number, number] {
+    const go = Math.min(1, this.now.speed / 2.4) * (1 - Math.min(1, this.now.air)), k = go * (this.now.speed > 3 ? 1.5 : 1), a = this.phase * Math.PI * 2;
+    return [-Math.cos(a * 2) * 0.016 * k, Math.cos(a) * 0.012 * k];
   }
 
   render(alpha: number, out: THREE.Vector3) {

@@ -19,6 +19,9 @@ export class Physics {
   private constructor() {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = Physics.STEP;
+    // Dopo ogni passo Rapier rilegge tutti i collider per registrare quelli nati da corpi molli: qui non ce ne sono, e con 17.000
+    // collider fissi costava piu' della simulazione. Quelli creati con le funzioni normali si registrano da soli.
+    (this.world as unknown as { mapNewSoftBodies(): void }).mapNewSoftBodies = () => {};
     this.ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   }
 
@@ -37,6 +40,9 @@ export class Physics {
     const c = this.add(RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z));
     if (r <= 0.5) this.thin.add(c.handle);
   }
+
+  /** Un corpo mobile che la telecamera attraversa: un'auto di passaggio non la fa sobbalzare. */
+  pass(c: RAPIER.Collider) { this.thin.add(c.handle); }
 
   box(x: number, y: number, z: number, hx: number, hy: number, hz: number, yaw = 0) {
     return this.add(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }));

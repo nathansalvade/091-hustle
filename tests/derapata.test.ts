@@ -11,7 +11,7 @@ import type { Actions } from '../src/game/input';
 /** Misure scritte nel modello dal generatore. */
 const drawn = (type: CarType) => { const b = readFileSync(new URL(`../public/data/vivi/${type}.glb`, import.meta.url)); return (JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString()) as { scenes: { extras: { volante: number[]; raggio: number; carreggiata: number; assi: number[] } }[] }).scenes[0].extras; };
 
-const idle: Actions = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
+const idle: Actions = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, zoom: 0, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
 
 function scene(type: CarType) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }), skids = new Skids();

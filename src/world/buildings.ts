@@ -94,12 +94,12 @@ export class Buildings {
   /** Di sera sul versante si accendono le finestre: punti di luce a passo di piano, senza geometria in piu'. */
   private litFar(m: THREE.MeshStandardMaterial) {
     m.onBeforeCompile = (s) => {
-      s.uniforms.uNight = this.windows.night;
+      s.uniforms.uNight = this.windows.night; s.uniforms.uAwake = this.windows.awake;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=(modelMatrix*vec4(position,1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float uNight;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform float uNight,uAwake;')
         .replace('#include <emissivemap_fragment>', `if(uNight>.02){
           vec3 n=normalize(cross(dFdx(vP),dFdy(vP))); vec2 q=vec2(abs(n.x)>abs(n.z)?vP.z:vP.x,vP.y)/vec2(3.4,3.); vec2 id=floor(q), f=abs(fract(q)-.5); float h=fract(sin(dot(id,vec2(12.9898,78.233)))*43758.5453);
-          float soft=clamp(max(fwidth(q.x),fwidth(q.y)),.02,1.), on=step(.88,h)*step(abs(n.y),.4);
+          float soft=clamp(max(fwidth(q.x),fwidth(q.y)),.02,1.), on=step(1.-uAwake*.32,h)*step(abs(n.y),.4);
           totalEmissiveRadiance+=mix(vec3(1.,.72,.40),vec3(1.,.88,.68),fract(h*17.))*uNight*on*mix((1.-smoothstep(.16,.16+soft,f.x))*(1.-smoothstep(.2,.2+soft,f.y))*1.3,.5,smoothstep(.4,1.,soft)); }`);
     };
   }

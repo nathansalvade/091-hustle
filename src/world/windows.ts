@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cut } from './sites';
 import { SHOPS } from './names';
+import type { Glow } from './lamplight';
+import type { Opening } from './lanterns';
 
 const STRIDE = 36, CAP = 5000;
 const SHUTTERS = [0x4f6b52, 0x7d8a86, 0x5b4636, 0x3d5a48, 0x9a958a, 0x6f3f32].map((c) => new THREE.Color(c));
@@ -12,7 +14,7 @@ const enum T { Casa, Moderna, Balcone, BalconeModerno, Vetrina, Porta, Arco, Fer
 const NOM: [number, number][] = [[1, 1.6], [2, 1.45], [1, 2.2], [1.3, 2.2], [2.3, 2.5], [1.2, 2.3], [1.1, 3], [0.5, 1.1], [0.7, 0.6], [3, 3], [1.5, 2.5], [3.4, 2.25], [2.6, 2.3], [1.7, 2.4], [1, 1.6], [2.3, 0.44]];
 
 /** Che cosa disegna ogni pezzo: il numero arriva allo shader. */
-const enum P { Fisso, Persiana, Vano, Ringhiera, Insegna, Cornice, Tenda, Muro }
+const enum P { Fisso, Persiana, Vano, Ringhiera, Insegna, Cornice, Tenda, Muro, Ore, Minuti }
 
 function piece(g: THREE.BufferGeometry, rgb: THREE.Color | [number, number, number], part: P, keep: (z: number) => boolean) {
   const f = g.index ? g.toNonIndexed() : g, n = f.getAttribute('normal'), p = f.getAttribute('position'), use: number[] = [];
@@ -71,7 +73,8 @@ function build(type: T, near: boolean): THREE.BufferGeometry {
     case T.Orologio: { // orologio della torre civica
       const turn = (a: number, b: number, d: number, y: number, z: number, c: number, r: number) => p.push(piece(new THREE.BoxGeometry(a, b, d).translate(0, y, z).rotateZ(r), new THREE.Color(c), P.Fisso, (n) => n > -0.5));
       for (let i = 0; i < 12; i++) { const s = Math.PI / 12; turn(2 * 1.45 * Math.sin(s / 2) + 0.02, 2.9 * Math.cos(s / 2), 0.03, 0, 0.03, 0x4a4d50, i * s); turn(0.09, 0.3, 0.04, 1.18, 0.05, 0xe9dfc4, (i * Math.PI) / 6); }
-      turn(0.12, 0.8, 0.05, 0.36, 0.07, 0xe9dfc4, 1.05); turn(0.09, 1.15, 0.05, 0.52, 0.08, 0xe9dfc4, -0.6);
+      // lancette dritte sulle dodici: le gira lo shader con l'ora del gioco
+      for (const [a, b, y, z, part] of [[0.12, 0.8, 0.36, 0.07, P.Ore], [0.09, 1.15, 0.52, 0.08, P.Minuti]] as const) p.push(piece(new THREE.BoxGeometry(a, b, 0.05).translate(0, y, z), new THREE.Color(0xe9dfc4), part, (n) => n > -0.5));
       break;
     }
     case T.Campane: box(w, h, 0.02, 0, 0, 0.02, 0x0d0c0b); box(w + 0.2, 0.14, 0.14, 0, -h / 2, 0.07, STONE); break;
@@ -96,11 +99,12 @@ function signSheet() {
 }
 
 const VERTEX_PARS = `
-  attribute vec4 aPart,aInst,aWall; varying vec4 vP,vI,vM; varying vec2 vL,vS; varying vec3 vT;`;
+  attribute vec4 aPart,aInst,aWall; uniform vec2 uClock; varying vec4 vP,vI,vM; varying vec2 vL,vS; varying vec3 vT;`;
 const VERTEX = `
   vP=aPart; vI=aInst; vM=aWall; float pt=aPart.a, code=aWall.a, trim=mod(floor(code/16.),4.);
   // qualche persiana e' chiusa
   if(pt>.5&&pt<1.5&&fract(aInst.a*13.7)<.14) transformed.x-=sign(position.x)*.505;
+  if(pt>7.5){ float t=pt<8.5?uClock.x:uClock.y, c=cos(t), s=sin(t); transformed.xy=vec2(c*transformed.x+s*transformed.y,c*transformed.y-s*transformed.x); }
   // cornici e tende da sole solo dove ci sono: altrove il pezzo si ritira nel muro
   if(pt>4.5&&pt<5.5&&trim<.5) transformed.z=-.2;
   if(pt>5.5&&pt<6.5&&mod(floor(code/256.),2.)<.5) transformed=vec3(0.,0.,-.2);
@@ -108,7 +112,7 @@ const VERTEX = `
   { vec3 o=(instanceMatrix*vec4(transformed,1.)).xyz, V=o-cameraPosition; vT=vec3(dot(V,instanceMatrix[0].xyz/sx.x),V.y,dot(V,instanceMatrix[2].xyz)); }`;
 
 const FRAGMENT_PARS = `
-  varying vec4 vP,vI,vM; varying vec2 vL,vS; varying vec3 vT; uniform float uNight; uniform sampler2D uSigns; float gGlass,gLit; vec3 gGlow;
+  varying vec4 vP,vI,vM; varying vec2 vL,vS; varying vec3 vT; uniform float uNight,uAwake; uniform sampler2D uSigns; float gGlass,gLit; vec3 gGlow;
   float h1(float p){ return fract(sin(p*91.345)*47453.5453); }`;
 
 /** Vano: si prosegue il raggio dentro il muro fino all'infisso, poi oltre il vetro fino a tende e stanza. */
@@ -149,7 +153,7 @@ const HOLE = `
         vec3 inside=mix(room,cloth*.55,hung);
         vec3 roll=mix(vec3(.60,.585,.55),vec3(.40,.385,.36),step(.6,h1(s+.9)))*mix(1.,.72+.28*smoothstep(.15,.5,abs(fract(q.y/.055)-.5)*2.),step(aa,.03));
         diffuseColor.rgb=mix(mix(inside,roll*shade,down),wood*shade,fr); gGlass=(1.-fr)*(1.-down);
-        float on=kind==4.||kind==13.?.85:step(h1(s+.13),.38); gLit=gGlass*on;
+        float on=kind==4.||kind==13.?.85:step(h1(s+.13),uAwake); gLit=gGlass*on;
         gGlow=mix(room*5.,cloth*1.25,hung)*mix(vec3(1.,.66,.34),vec3(1.,.84,.62),h1(s+.4));
       }
     }
@@ -158,16 +162,22 @@ const HOLE = `
 interface Tile { mesh: THREE.InstancedMesh; x: number; z: number; small: boolean }
 interface Store { mats: Float32Array; inst: Float32Array; wall: Float32Array }
 
-/** Aperture delle facciate: versione semplice sempre presente, versione modellata solo attorno al giocatore. */
 /** Aperture che da lontano non si distinguono: si risparmia una chiamata di disegno per tassello. */
 const SMALL = new Set([T.Piccola, T.Feritoia, T.Insegna, T.Porta, T.Garage, T.Atrio]);
 /** Aperture con ringhiera a tondini. */
 const RAILED = new Set([T.Balcone, T.BalconeModerno, T.Loggia]);
 
+/** Aperture delle facciate: versione semplice sempre presente, versione modellata solo attorno al giocatore. */
 export class Windows {
   readonly group = new THREE.Group();
   count = 0;
   readonly night = { value: 0 };
+  /** Quota di stanze con la luce accesa: cala a notte fonda, risale prima dell'alba. */
+  readonly awake = { value: 0.4 };
+  /** Angoli delle lancette della torre civica: ore e minuti, in senso orario da mezzogiorno. */
+  readonly hands = { value: new THREE.Vector2() };
+  /** Vetrine: di sera rischiarano il marciapiede davanti. */
+  readonly shops: Glow[] = [];
   private readonly sets: Tile[] = [];
   private readonly geo = NOM.map((_, t) => [build(t, true), build(t, false)] as const);
   private readonly materials: THREE.MeshStandardMaterial[];
@@ -186,7 +196,7 @@ export class Windows {
     const [hw, hh, oy] = type === T.Loggia ? [2.5, 2.2, 0] : type === T.Arco ? [w, h - w / 2, -w / 4] : [w, h, 0], f = (v: number) => v.toFixed(4);
     m.customProgramCacheKey = () => `apertura-${type}`;
     m.onBeforeCompile = (s) => {
-      s.uniforms.uNight = this.night; s.uniforms.uSigns = signs;
+      s.uniforms.uNight = this.night; s.uniforms.uAwake = this.awake; s.uniforms.uClock = this.hands; s.uniforms.uSigns = signs;
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>${VERTEX_PARS} varying vec2 vH,vO;`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX} vH=vec2(${f(hw)},${f(hh)})*sx.xy; vO=vec2(0.,${f(oy)})*sx.xy; vS=position.xy;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_PARS} varying vec2 vH,vO; const float vType=${type}.;`)
         .replace('#include <color_fragment>', `
@@ -228,6 +238,7 @@ export class Windows {
         const tint = t === T.Vetrina ? AWNINGS[code & 3] : SHUTTERS[(seed & 7) % SHUTTERS.length];
         Z.set(f(3), 0, f(4)).normalize();
         X.crossVectors(Y, Z);
+        if (t === T.Vetrina) { const y = f(1), low = y - f(6) / 2; this.shops.push({ x: f(0) + Z.x * 0.3, y: y + 0.2, z: f(2) + Z.z * 0.3, ground: Math.min(low, y - 1), power: 4 * f(5) / 2.3, reach: 8, face: [Z.x, Z.z] }); }
         m.makeBasis(X.clone().multiplyScalar(f(5) / NOM[t][0]), Y.clone().multiplyScalar(f(6) / NOM[t][1]), Z);
         m.setPosition(f(0) + Z.x * 0.01, f(1), f(2) + Z.z * 0.01);
         m.toArray(s.mats, i * 16);
@@ -241,6 +252,11 @@ export class Windows {
       this.sets.push({ mesh, x, z, small: SMALL.has(t) });
       this.all[t].push(s);
     });
+  }
+
+  /** Aperture di tutte le facciate, per chi deve appoggiarsi a un muro senza coprirle. */
+  openings(): Opening[] {
+    return this.all.flatMap((sets, t) => sets.flatMap(({ mats: m }) => Array.from({ length: m.length / 16 }, (_, i) => { const o = i * 16; return { x: m[o + 12], y: m[o + 13], z: m[o + 14], w: Math.hypot(m[o], m[o + 2]) * NOM[t][0], h: m[o + 5] * NOM[t][1], nx: m[o + 8], nz: m[o + 10] }; })));
   }
 
   private make(t: T, near: boolean, s: Store, n: number) {

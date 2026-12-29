@@ -17,6 +17,9 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 // Lampioni e fari spenti o fuori portata non illuminano nulla, ma three li calcola lo stesso su ogni pixel: qui si saltano.
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight', 'if ( directLight.visible ) RE_Direct( directLight');
 
+/** Quante case hanno la luce accesa a una certa ora, da 0 a 1: molte dopo cena, poche a notte fonda. */
+export const awake = (h: number) => { const t = (h + 12) % 24; return mix(0.42, 0.035, smooth(10.2, 13.6, t)) + 0.24 * smooth(17.2, 18.6, t); };
+
 /** Meta' lato del riquadro con le ombre del sole, in metri. */
 const SHADOW = 82;
 
@@ -52,6 +55,11 @@ export class Sky {
           col+=uSunCol*(pow(max(c,0.),6.)*.10+pow(max(c,0.),90.)*.35)*(1.-uNight);
           col=mix(col,uSunCol*vec3(1.,.55,.3),uWarm*pow(max(c*.5+.5,0.),4.)*pow(1.-y,5.)*.8);
           col+=uSunCol*smoothstep(.99985,.99995,c)*30.*(1.-uNight);
+          if(uNight>.3){ // luna: disco con i mari e un alone tenue, dove sta la luce notturna
+            const vec3 M=vec3(-.3522,.7547,.5535); float m=dot(d,M); vec3 e=d-M*m; vec2 q=vec2(dot(e,vec3(.8437,0.,.5368)),e.y)*92.;
+            col+=vec3(.55,.65,.85)*pow(max(m,0.),900.)*.07*uNight;
+            col=mix(col,vec3(1.,.97,.90)*(1.5-.5*smoothstep(.35,.62,fbm(q*1.6+4.)))*(1.-.25*dot(q,q)),smoothstep(.99994,.99996,m)*smoothstep(.3,.9,uNight));
+          }
           if(d.y>.015){
             vec2 p=d.xz/(d.y+.12)*1.25+uTime*.0012; float f=fbm(p); float a=smoothstep(.52,.80,f)*smoothstep(.015,.18,d.y);
             float lit=.55+.45*smoothstep(.0,.35,f-fbm(p+uSun.xz*.12)+.12);

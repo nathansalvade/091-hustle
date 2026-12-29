@@ -4,9 +4,10 @@ import type { Actions } from './input';
 import { CARS, type CarSpec, type CarType } from './carspec';
 import { CarModel, RIDE, SAG } from './carmodel';
 import { clamp, mix, smooth } from './shape';
+import { Gearbox } from './gearbox';
 import type { Trace } from './tyres';
 
-const REST = 0.28, MAX_REV = 8;
+const MAX_REV = 8;
 
 /**
  * Forza laterale di una gomma rispetto al carico: cresce fino a circa 8 gradi di deriva, poi la gomma striscia e tiene meno.
@@ -32,6 +33,7 @@ export class Car {
   /** Angolo fra dove guarda l'auto e dove va, in radianti. */
   drift = 0;
   impact = 0;
+  readonly box: Gearbox;
   private vehicle?: RAPIER.DynamicRayCastVehicleController;
   private readonly wheels: [number, number][];
   private readonly hard: number;
@@ -46,7 +48,7 @@ export class Car {
     const s = this.spec = CARS[type], h = s.half, c = s.cabin;
     this.model = new CarModel(type, i); this.group = this.model.group;
     this.wheels = [[-s.track, s.front], [s.track, s.front], [-s.track, s.rear], [s.track, s.rear]];
-    this.hard = s.radius + SAG - RIDE;
+    this.hard = s.radius + SAG - RIDE; this.box = new Gearbox(s.vmax, s.gears);
     this.traces = this.wheels.map(() => ({ on: false, p: new THREE.Vector3(), n: new THREE.Vector3(0, 1, 0), skid: 0, half: s.tyre / 2 }));
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), slope).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
     this.body = ph.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + RIDE, z).setRotation(q).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.8));
@@ -58,11 +60,11 @@ export class Car {
     this.sync(); this.sync(); this.render(1, false, false);
   }
 
-  /** Giri del motore da 0 a 1, con cinque marce fittizie: serve a strumenti e suono. */
-  get revs() { const v = Math.abs(this.speed) / this.spec.vmax * 5, g = Math.min(4, Math.floor(v)); return Math.min(1, 0.16 + (g ? 0.4 + 0.44 * (v - g) : 0.84 * v) * 0.95 + this.throttle * 0.06); }
+  /** Giri del motore da 0 a 1: gli stessi per strumenti e suono. */
+  get revs() { return this.box.revs; }
 
   /** Marcia da mostrare: R in retromarcia, altrimenti D e il rapporto innestato. */
-  get gear() { return this.speed < -0.5 ? 'R' : `D${Math.min(4, Math.floor(Math.abs(this.speed) / this.spec.vmax * 5)) + 1}`; }
+  get gear() { return this.speed < -0.5 ? 'R' : `D${this.box.gear + 1}`; }
 
   get active() { return !!this.vehicle; }
   get position() { return this.p1; }
@@ -74,9 +76,11 @@ export class Car {
     this.body.recomputeMassPropertiesFromColliders();
     const v = this.vehicle = this.ph.world.createVehicleController(this.body);
     v.indexUpAxis = 1; v.setIndexForwardAxis = 2;
+    // ferma, ogni auto ha la stessa altezza: chi e' piu' morbido parte da una molla piu' lunga
+    const k = this.spec.stiff;
     this.wheels.forEach(([x, z], i) => {
-      v.addWheel({ x, y: this.hard, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, REST, this.spec.radius);
-      v.setWheelSuspensionStiffness(i, 32); v.setWheelSuspensionCompression(i, 3.2); v.setWheelSuspensionRelaxation(i, 4.2);
+      v.addWheel({ x, y: this.hard, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, SAG + 9.81 / 4 / k, this.spec.radius);
+      v.setWheelSuspensionStiffness(i, k); v.setWheelSuspensionCompression(i, 3.2 * Math.sqrt(k / 32)); v.setWheelSuspensionRelaxation(i, 4.2 * Math.sqrt(k / 32));
       v.setWheelMaxSuspensionTravel(i, 0.22); v.setWheelMaxSuspensionForce(i, this.spec.mass * 7.5);
       // il controller tiene solo le sospensioni: l'aderenza la calcola `tyres`
       v.setWheelSideFrictionStiffness(i, 0); v.setWheelFrictionSlip(i, 0);
@@ -94,10 +98,11 @@ export class Car {
     this.drift = this.speed > 2 ? Math.atan2(lateral, this.speed) : 0;
     let drive = 0, brake = 0; // m/s²
     const gas = a?.gas ?? 0, back = a?.brake ?? 0, hand = a?.handbrake ?? false;
-    if (gas > 0) { if (this.speed < -0.6) brake = 7.5 * gas; else drive = gas * s.accel * Math.max(0, 1 - (this.speed / s.vmax) ** 2) * Math.min(1, s.launch / Math.max(1, this.speed)); }
-    if (back > 0) { if (this.speed > 0.6) brake = 8 * back; else drive = -back * 3 * Math.max(0, 1 - this.speed / -MAX_REV); }
+    if (gas > 0) { if (this.speed < -0.6) brake = s.stop * 0.94 * gas; else drive = gas * s.accel * Math.max(0, 1 - (this.speed / s.vmax) ** 2) * Math.min(1, s.launch / Math.max(1, this.speed)); }
+    if (back > 0) { if (this.speed > 0.6) brake = s.stop * back; else drive = -back * mix(5.2, 3, smooth(0.5, 3, -this.speed)) * Math.max(0, 1 - this.speed / -MAX_REV); } // da fermo spinge di piu': deve staccarsi da cordoli e muretti
     if (!gas && !back) brake = a && Math.abs(this.speed) > 0.4 ? 0.5 : 5;
     this.throttle += ((drive ? Math.max(gas, back) : 0) - this.throttle) * 0.15;
+    this.box.step(this.speed, this.throttle, this.skid, dt);
     if (hand) { brake = Math.max(brake, Math.abs(a?.x ?? 0) > 0.2 && pace > 5 ? 2.6 : mix(6.4, 2.2, smooth(0.08, 0.35, Math.abs(this.drift)))); drive = 0; }
 
     // derapata: parte col freno a mano in curva (o quando il retro ha gia' perso aderenza col gas) e si regge finche' l'auto e' di traverso
@@ -105,13 +110,13 @@ export class Car {
     this.slide = clamp(this.slide + (entering ? 5 : holding ? 1.2 : across > 0.14 ? -0.9 : -2.6) * dt);
 
     // lo sterzo non chiede piu' di quanto le gomme tengano; in derapata le ruote cercano da sole la direzione del moto (controsterzo)
-    const lim = Math.min(0.62, Math.atan(((s.rear - s.front) * 8.2 * s.grip) / Math.max(1, this.speed ** 2)) + 0.05), help = this.slide * clamp(this.drift, -0.75, 0.75) * 0.85;
-    const want = clamp(-(a?.x ?? 0) * mix(lim, Math.max(lim, 0.34), this.slide) - help, -0.72, 0.72), rate = mix(2.6, 5, this.slide) * dt;
+    const lim = Math.min(s.lock, Math.atan(((s.rear - s.front) * 8.2 * s.grip) / Math.max(1, this.speed ** 2)) + 0.05), help = this.slide * clamp(this.drift, -0.75, 0.75) * 0.85;
+    const want = clamp(-(a?.x ?? 0) * mix(lim, Math.max(lim, 0.34), this.slide) - help, -0.72, 0.72), rate = mix(s.quick, 5, this.slide) * dt;
     this.steer += clamp(want - this.steer, -rate, rate);
 
     for (let i = 0; i < 2; i++) v.setWheelSteering(i, this.steer);
     v.updateVehicle(dt, undefined, undefined, (c) => c.parent()?.handle !== this.body.handle && !c.isSensor());
-    const ground = this.tyres(v, drive, hand, gas, dt);
+    const ground = this.tyres(v, drive, hand, gas, dt); this.model.shade.visible = ground > 0.2;
 
     const drag = 0.00035 * s.mass * lv.length();
     this.body.applyImpulse({ x: -lv.x * drag * dt, y: 0, z: -lv.z * drag * dt }, true);
@@ -148,7 +153,7 @@ export class Car {
       const cancel = (Math.abs(vy) * m * 0.23) / dt, force = -Math.sign(vy) * Math.min(cancel, most * grip(slip) * left);
       const imp = lat.clone().multiplyScalar(force * dt).addScaledVector(fwd, pull * dt);
       // applicata piu' in alto del suolo: meno rollio, niente ribaltamenti
-      push.push([imp, new THREE.Vector3(p.x, p.y, p.z).addScaledVector(up, -arm.dot(up) * 0.55)]);
+      push.push([imp, new THREE.Vector3(p.x, p.y, p.z).addScaledVector(up, -arm.dot(up) * s.flat)]);
       // rotazione vera: rotola con la strada, si blocca col freno a mano, pattina se il gas supera l'aderenza
       const spare = gas > 0.5 && powered && !locked ? Math.max(0, wanted / Math.max(1, most) - 0.8) * 10 + (front ? 0 : this.slide * 7) : 0, goal = locked ? 0 : (vx + spare) / s.radius;
       this.rate[i] += (goal - this.rate[i]) * (1 - Math.exp(-dt * (locked ? 40 : 18))); this.spin[i] += this.rate[i] * dt;
@@ -161,7 +166,7 @@ export class Car {
 
   private stop() {
     this.ph.world.removeVehicleController(this.vehicle!);
-    this.vehicle = undefined; this.speed = 0; this.throttle = 0; this.slide = this.skid = this.drift = 0; this.rate.fill(0);
+    this.vehicle = undefined; this.speed = 0; this.throttle = 0; this.box.reset(); this.slide = this.skid = this.drift = 0; this.rate.fill(0);
     this.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
   }
 

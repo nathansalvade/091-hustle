@@ -1,6 +1,6 @@
 # 091-HUSTLE
 
-Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. In città si incontrano passanti, ciclisti e animali, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
+Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. In città si incontrano passanti, ciclisti, animali e un traffico leggero, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
 
 ![Piazza Grande, con passanti e cani](docs/img/piazza.jpg)
 ![Locarno dall'alto](docs/img/alto.jpg)
@@ -49,6 +49,7 @@ Per verificare un file scaricato, confronta la sua impronta SHA-256 con `SHA256S
 | Salire e scendere dall'auto | E | Y |
 | Prima o terza persona | V | RB |
 | Mappa grande | M | Select |
+| Nella mappa: ingrandire, spostare | + e −, rotella; trascinamento o W A S D | RT e LT; levetta sinistra |
 | Clacson | H | R3 |
 | Rimettere in piedi l'auto | R | Croce su |
 | Avanzare di un'ora | T | – |
@@ -59,6 +60,8 @@ In auto, dall'esterno, la visuale cambia direzione solo con il mouse o la levett
 
 Vicino alla partenza aspettano una berlina, una supercar e un SUV; le altre auto, comprese compatte, utilitarie e furgoni, sono in sosta negli stalli: si può salire su tutte. Autobus, moto, scooter e biciclette invece non si guidano.
 
+Ogni tipo di auto ha motore, cambio, frenata, sterzo e sospensioni propri: l'utilitaria e il furgone sono lenti, la supercar frena in poco spazio, il SUV si piega in curva. Il traffico segue i sensi unici, dà la precedenza a chi attraversa e suona se resta bloccato.
+
 I passanti si scansano da soli, i gatti scappano e i piccioni si alzano in volo se ti avvicini. Cigni, anatre e gabbiani stanno sul lago.
 
 Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo, poi rilascialo e resta sul gas. L'auto controsterza un po' da sola; lasciando il gas si raddrizza. Le gomme che strisciano lasciano le tracce nere sull'asfalto.
@@ -66,6 +69,8 @@ Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo,
 Con la mappa grande aperta il mouse è libero; M o Esc la chiudono e si torna al gioco.
 
 Nel menu si usano mouse, frecce e Invio, oppure levetta sinistra e A; Esc o B tornano indietro.
+
+Nelle impostazioni si regolano anche campo visivo, suoni della città, asse verticale, traffico (assente, poco, normale) e contatore dei fotogrammi.
 
 Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va ancora a scatti, scegli **Impostazioni → Qualità grafica → Bassa**: riduce anche il numero di persone e animali.
 
@@ -87,9 +92,11 @@ Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va an
 | Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
 | Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
 | Veicoli | – | Dieci modelli inventati: sei auto guidabili, autobus, moto, scooter e biciclette; targhe di fantasia; quali stalli sono occupati |
+| Traffico | Strade, sensi unici | Numero di auto, percorsi, precedenze, velocità |
+| Luce notturna | Posizione dei lampioni mappati in OSM | Lanterne a muro e su palo dove OSM non ne indica, intensità, ore di accensione delle finestre, posizione della luna |
 | Persone e animali | Vie, vialetti e strisce su cui si muovono i passanti; panchine e riva del lago | Aspetto, numero, percorsi e comportamento. Non ritraggono nessuno |
 
-La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. Non c'è traffico: si muovono solo pedoni e ciclisti. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
+La segnaletica dei sensi unici non è applicata: il gioco non impedisce di andare contromano. Il traffico simulato invece li rispetta. I dettagli sono in [docs/DECISIONI.md](docs/DECISIONI.md).
 
 ## Sviluppare
 
@@ -120,6 +127,8 @@ npm run dev
 | `node tools/fisica.mjs` | Misura contatto delle ruote, assetto, frenata, cordoli e stabilità della telecamera (serve Playwright) |
 | `node tools/memoria.mjs` | Cerca perdite di memoria fra partite, giri e auto in sosta (serve Playwright) |
 | `node tools/vita.mjs shots` | Fa vivere la città per 40 secondi in cinque luoghi, controlla passanti e animali, li fotografa (serve Playwright) |
+| `node tools/stress.mjs 1 2` | Comandi casuali ripetibili (seme, minuti simulati) a frequenze di fotogramma diverse, con controlli a ogni passo (serve Playwright) |
+| `node tools/opzioni.mjs shots` | Muove ogni impostazione dal menu e misura se agisce; livello audio e gamepad finto (serve Playwright) |
 | `node tools/vetture.mjs shots` | Entra in ogni tipo di auto, guida, sterza, scende e fotografa (serve Playwright) |
 | `node tools/vetrina.mjs shots scena.mjs` | Fotografa i modelli in uno studio neutro (serve Playwright) |
 | `node tools/perf.mjs media` | Chiamate di disegno, triangoli e peso di ogni parte della scena (serve Playwright) |

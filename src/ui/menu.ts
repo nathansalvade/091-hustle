@@ -1,9 +1,12 @@
 import './menu.css';
 import { arrow, dpadUp, face, key, mouse, shoulder, stick } from './icons';
 
-export interface Settings { quality: 'bassa' | 'media' | 'alta'; volume: number; sensitivity: number; dayMinutes: number; calm: boolean }
+export interface Settings { quality: 'bassa' | 'media' | 'alta'; volume: number; sensitivity: number; dayMinutes: number; calm: boolean;
+  /** Campo visivo verticale in gradi. */ fov: number; /** Mostra i fotogrammi al secondo. */ fps: boolean; /** Verticale della visuale invertita. */ invert: boolean; /** Volume della citta' attorno. */ ambience: number; traffic: 'assente' | 'poco' | 'normale' }
 const KEY = 'locarno3d.impostazioni';
-const DEFAULTS: Settings = { quality: 'media', volume: 0.7, sensitivity: 1, dayMinutes: 24, calm: matchMedia('(prefers-reduced-motion: reduce)').matches };
+const DEFAULTS: Settings = { quality: 'media', volume: 0.7, sensitivity: 1, dayMinutes: 24, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, fov: 62, fps: false, invert: false, ambience: 1, traffic: 'normale' };
+const FLAGS = ['calm', 'fps', 'invert'] as const, SLIDERS = ['volume', 'sensitivity', 'fov', 'ambience'] as const, WORDS = ['quality', 'traffic'] as const;
+const within = <T extends string>(l: readonly T[], k: string): k is T => (l as readonly string[]).includes(k);
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEFAULTS }; }
@@ -25,7 +28,7 @@ export type MenuSound = 'move' | 'ok' | 'back';
 const CONTROLS: [string, string, string][] = [
   ['Muoversi, guidare', ['W', 'A', 'S', 'D'].map(key).join('') + '<em>o</em>' + arrow('su') + arrow('sinistra') + arrow('giu') + arrow('destra'), stick('L') + shoulder('RT') + shoulder('LT')],
   ['Guardarsi intorno', mouse, stick('R')], ['Correre', key('Maiusc'), face('B')], ['Saltare, freno a mano e derapata', key('Spazio'), face('A')],
-  ['Salire e scendere dall’auto', key('E'), face('Y')], ['Prima o terza persona', key('V'), shoulder('RB')], ['Mappa grande', key('M'), shoulder('Select')],
+  ['Salire e scendere dall’auto', key('E'), face('Y')], ['Prima o terza persona', key('V'), shoulder('RB')], ['Mappa grande', key('M'), shoulder('Select')], ['Nella mappa: ingrandire, spostare', key('+') + key('−') + mouse, shoulder('RT') + shoulder('LT') + stick('L')],
   ['Clacson', key('H'), stick('R', true) + '<em>premi</em>'], ['Rimettere in piedi l’auto', key('R'), dpadUp], ['Avanzare di un’ora', key('T'), '–'],
   ['Pausa', key('Esc') + key('P'), shoulder('Start')], ['Schermo intero', key('F11'), '–'],
 ];
@@ -38,13 +41,15 @@ const range = (k: string, label: string, min: number, max: number, step: number)
   `<label class="riga"><span>${label}</span><input id="s-${k}" type="range" min="${min}" max="${max}" step="${step}"><output></output></label>`;
 const group = (title: string, ...rows: string[]) => `<div class="gruppo"><h3>${title}</h3><div>${rows.join('')}</div></div>`;
 const screen = (id: string, title: string, body: string) => `<section id="${id}" aria-label="${title}" hidden><h2>${title}</h2><div class="corpo">${body}</div><button class="azione indietro">Indietro</button></section>`;
-const SHOW: Record<string, (v: number) => string> = { volume: (v) => `${Math.round(v * 100)}%`, sensitivity: (v) => `${v.toFixed(1).replace('.', ',')}×`, hour: clock };
+const SHOW: Record<string, (v: number) => string> = { ambience: (v) => `${Math.round(v * 100)}%`, fov: (v) => `${Math.round(v)}°`, volume: (v) => `${Math.round(v * 100)}%`, sensitivity: (v) => `${v.toFixed(1).replace('.', ',')}×`, hour: clock };
 
 /** Menu di apertura e di pausa. */
 export class Menu {
   settings = loadSettings();
   onPlay = () => {};
   onHome = () => {};
+  /** Sfuma il fondo del pannello finche' sotto c'e' altro da leggere. */
+  private more(c: HTMLElement) { c.classList.toggle('oltre', c.scrollTop + c.clientHeight < c.scrollHeight - 4); }
   onChange: (s: Settings) => void = () => {};
   onHour: (h: number) => void = () => {};
   onSound: (s: MenuSound) => void = () => {};
@@ -68,12 +73,13 @@ export class Menu {
         <progress id="load" max="1" value="0" aria-label="Caricamento"></progress>
         ${screen('controls', 'Comandi', `<table><tr><th></th><th>Tastiera e mouse</th><th>Gamepad</th></tr>${CONTROLS.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>`)}
         ${screen('settings', 'Impostazioni',
-          group('Grafica', choice('quality', 'Qualità grafica', [['bassa', 'Bassa'], ['media', 'Media'], ['alta', 'Alta']]), choice('calm', 'Riduci animazioni', [['false', 'No'], ['true', 'Sì']]))
-          + group('Audio', range('volume', 'Volume', 0, 1, 0.05)) + group('Comandi', range('sensitivity', 'Sensibilità visuale', 0.3, 2.5, 0.1))
+          group('Grafica', choice('quality', 'Qualità grafica', [['bassa', 'Bassa'], ['media', 'Media'], ['alta', 'Alta']]), range('fov', 'Campo visivo', 50, 85, 1), choice('calm', 'Riduci animazioni', [['false', 'No'], ['true', 'Sì']]), choice('fps', 'Fotogrammi al secondo', [['false', 'Nascosti'], ['true', 'Visibili']]))
+          + group('Audio', range('volume', 'Volume', 0, 1, 0.05), range('ambience', 'Suoni della città', 0, 1, 0.05)) + group('Comandi', range('sensitivity', 'Sensibilità visuale', 0.3, 2.5, 0.1), choice('invert', 'Inverti asse verticale', [['false', 'No'], ['true', 'Sì']]))
+          + group('Città', choice('traffic', 'Traffico', [['assente', 'Assente'], ['poco', 'Poco'], ['normale', 'Normale']]))
           + group('Tempo', range('hour', 'Ora del giorno', 0, 23.9, 0.1), choice('dayMinutes', 'Durata di un giorno', [[0, 'Ora ferma'], [12, '12 min'], [24, '24 min'], [60, '60 min']])))}
         ${screen('about', 'Dati e licenze', `
           <p><b>Fedeli ai dati.</b> Rilievo, rive, volumi e tetti degli edifici, ortofoto, posizione e altezza degli alberi, strade, nomi, montagne.</p>
-          <p><b>Approssimati.</b> Colore dei muri, finestre, persiane, vetrine e portici, specie degli alberi senza indicazione, altezza dei muretti, forma dell’arredo urbano, posizione delle auto dentro i parcheggi.</p>
+          <p><b>Approssimati.</b> Colore dei muri, finestre, persiane, vetrine e portici, specie degli alberi senza indicazione, lanterne dove la mappa non ne segna, traffico, altezza dei muretti, forma dell’arredo urbano, posizione delle auto dentro i parcheggi.</p>
           <p>Edifici, terreno, ortofoto, LiDAR e modello del paesaggio: <b>© swisstopo</b> (swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D).</p>
           <p>Strade, nomi, sensi unici e arredo: <b>© OpenStreetMap contributors</b>, licenza ODbL 1.0, openstreetmap.org/copyright.</p>
           <p><b>Motore.</b> Three.js (MIT), Rapier (Apache 2.0), Electron ed electron-updater (MIT).</p>
@@ -114,13 +120,13 @@ export class Menu {
     el('#home').addEventListener('click', () => { this.onSound('back'); this.onHome(); });
     if (navigator.userAgent.includes('Electron')) { const q = el('#quit'); q.hidden = false; q.addEventListener('click', () => window.close()); }
     if (this.updater) el('#version button').hidden = false;
-    for (const k of ['quality', 'volume', 'sensitivity', 'dayMinutes', 'calm'] as const) {
+    for (const k of [...WORDS, ...SLIDERS, ...FLAGS, 'dayMinutes'] as const) {
       const save = (v: string) => {
-        this.settings = { ...this.settings, [k]: k === 'quality' ? v : k === 'calm' ? v === 'true' : Number(v) };
+        this.settings = { ...this.settings, [k]: within(WORDS, k) ? v : within(FLAGS, k) ? v === 'true' : Number(v) };
         try { localStorage.setItem(KEY, JSON.stringify(this.settings)); } catch { /* memoria non disponibile: valgono per questa partita */ }
         this.look(); this.onChange(this.settings);
       };
-      if (k === 'volume' || k === 'sensitivity') { this.slider(k, this.settings[k]); el(`#s-${k}`).addEventListener('input', (e) => { const v = (e.target as HTMLInputElement).value; this.slider(k, Number(v)); save(v); }); }
+      if (within(SLIDERS, k)) { this.slider(k, this.settings[k]); el(`#s-${k}`).addEventListener('input', (e) => { const v = (e.target as HTMLInputElement).value; this.slider(k, Number(v)); save(v); }); }
       else this.root.querySelectorAll<HTMLInputElement>(`[name=s-${k}]`).forEach((r) => { r.checked = r.value === String(this.settings[k]); r.addEventListener('input', () => { save(r.value); this.onSound('move'); }); });
     }
     el('#s-hour').addEventListener('input', (e) => { const h = Number((e.target as HTMLInputElement).value); this.slider('hour', h); this.onHour(h); });
@@ -153,7 +159,7 @@ export class Menu {
     this.root.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.tab === id)));
     this.root.classList.toggle('aperto', !!id);
     const p = this.panel;
-    if (p) { p.querySelector('.corpo')!.scrollTop = 0; this.stops(p)[0]?.focus({ preventScroll: true }); }
+    if (p) { const c = p.querySelector<HTMLElement>('.corpo')!; c.scrollTop = 0; this.more(c); c.onscroll = () => this.more(c); this.stops(p)[0]?.focus({ preventScroll: true }); }
   }
 
   /** Torna indietro di un livello; falso se non c'erano schermate aperte. */

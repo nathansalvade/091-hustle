@@ -15,6 +15,7 @@ p, h1, h2 { margin: 0; }
 #street { position: absolute; left: 1.43em; bottom: 1.3em; max-width: 24em; padding: .3em .95em .34em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.12em; font-weight: 500; letter-spacing: .01em; border-radius: .35em; background: var(--lago); }
 #street:empty { display: none; }
 #clock { position: absolute; right: 1.2em; top: .95em; padding: .16em .75em; border-radius: .35em; background: var(--lago); font-size: 1.35em; font-variant-numeric: tabular-nums; }
+#fps { position: absolute; right: 1.6em; top: 3.4em; padding: .1em .6em; border-radius: .3em; background: var(--lago); font-size: .9em; font-variant-numeric: tabular-nums; }
 #hint { position: absolute; left: 50%; bottom: 5em; translate: -50%; font-size: 1.2em; }
 #hint:not(:empty) { background: var(--lago); padding: .35em 1em; border-radius: .4em; }
 #note { position: absolute; left: 50%; top: 14%; translate: -50%; background: var(--lago); padding: .6em 1.2em; border-radius: .4em; font-size: 1.12em; opacity: 0; transition: opacity .3s; }
@@ -35,4 +36,6 @@ p, h1, h2 { margin: 0; }
 #gear { bottom: 1%; min-width: 2.2em; padding: .22em .5em .26em; font-size: 1.3em; font-style: normal; font-weight: 600; border-radius: .3em; background: var(--bianco); color: #07192a; }
 #dash.retro #gear { background: #c8372d; color: var(--bianco); }
 #credit { position: absolute; right: 2em; bottom: .9em; font-size: .85em; opacity: .9; text-shadow: 0 1px 3px #000a; }
-#big { position: fixed; inset: 0; width: 100%; height: 100%; }
+#big { position: fixed; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#big:active { cursor: grabbing; }
+#legenda { position: fixed; left: 50%; bottom: 1.6em; translate: -50%; width: max-content; max-width: 70vw; padding: .45em 1.1em; border-radius: .4em; background: #07192acc; color: #fbf5e9; font: 400 clamp(13px, min(1.05vw, 1.87vh), 40px)/1.4 'Jost', 'Segoe UI', sans-serif; text-align: center; pointer-events: none; }

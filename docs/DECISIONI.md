@@ -61,7 +61,17 @@
 | Persone e animali compaiono solo fuori vista, entro 105 m | Bastano 14–40 figure per una città che sembra abitata |
 | Autobus fermi solo su carreggiate di almeno 9 m | Sulle vie da 6 m chiudevano il passaggio: il bot restava bloccato in Via Luini |
 | Dalla 0.2.4 il gioco si chiama 091-HUSTLE (prima Locarno 3D). Restano `ch.locarno3d.gioco`, `locarno3d` come nome del pacchetto e la cartella dati `Locarno 3D` | Richiesta di chi possiede il progetto. Gli identificativi interni non si vedono: cambiarli creerebbe una seconda installazione su Windows e farebbe perdere le impostazioni |
-| Nessun traffico di auto guidate dal gioco | Sensi unici e precedenze non sono applicati: si muovono pedoni e ciclisti, le auto restano in sosta |
+| Traffico leggero (al massimo 5, 8 o 10 auto secondo la qualità), al posto della scelta precedente di non averne | Le strade vuote erano il vuoto più evidente. `traffic.ts` ricava le corsie dalla mappa con i sensi unici, toglie i vicoli ciechi e fa comparire e sparire le auto solo fuori vista. Regole di distanza, nessun corpo dinamico |
+| Traffico, folla e finestre accese secondo l'ora | Di notte la città si svuota e si spegne a poco a poco |
+| Luce notturna in una mappa a 1 m (`lamplight.ts`) invece di luci vere | Centinaia di lampioni a costo fisso: una lettura di texture per pixel. Gli edifici fanno ombra |
+| Lanterne aggiunte dove OSM non mappa lampioni (`lanterns.ts`) | Piazza Grande e la Città Vecchia sarebbero buie: sono approssimate e dichiarate come tali |
+| Mappa del cielo visibile (`skyMap`), nella stessa griglia | Vicoli e portici ricevono meno luce diffusa: danno profondità senza un passaggio di occlusione a schermo |
+| Parametri di guida per veicolo e cambio con stato (`carspec.ts`, `gearbox.ts`) | Suono, contagiri e marce leggono la stessa fonte; prima tutte le auto frenavano nello stesso spazio |
+| Retromarcia più forte da fermo (5,2 m/s² che scendono a 3) | Con il muso su un gradino 3 m/s² non bastavano: l'auto restava ferma per un secondo e mezzo |
+| Mappa grande ridisegnata a ogni ingrandimento (`atlas.ts`) | Resta nitida fino a 9×; mentre è aperta i comandi di guida sono neutri |
+| Orologio della torre regolato sull'ora del gioco, campane alle ore | L'ora si legge nel mondo, senza interfaccia |
+| Auto vicine: ombra dal modello medio; quelle in sosta si disegnano solo se inquadrate | Hanno oltre 100.000 triangoli e si disegnavano due volte, anche alle spalle: in un parcheggio pieno la scena scende da 5,2 a 3,1 milioni di triangoli |
+| `mapNewSoftBodies` di Rapier disattivato | A ogni passo rileggeva circa 17.000 collider per corpi molli che qui non esistono: circa 4 ms di CPU per fotogramma sulla macchina di prova. Da ricontrollare se si aggiorna Rapier |
 
 ## Controllo dell'allineamento
 

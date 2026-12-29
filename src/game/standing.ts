@@ -52,6 +52,7 @@ export class Standing {
     for (const k of Object.keys(this.list) as Kind[]) if (this.list[k].length) this.herds.push([k, new Herd(await kit(k), this.list[k].length, ...w[k])]);
     this.group.add(...this.herds.map(([, h]) => h.group));
   }
+  view(sees: (x: number, y: number, z: number, r: number) => boolean) { for (const [, h] of this.herds) h.view(sees); }
   update(x: number, z: number, far: number) {
     if (Math.hypot(this.last.x - x, this.last.y - z) < 4) return; this.last.set(x, z);
     for (const [k, h] of this.herds) h.update(this.list[k], x, z, k === 'autobus' ? far * 1.6 : far * 0.7);
