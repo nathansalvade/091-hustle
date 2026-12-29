@@ -1,15 +1,12 @@
 import * as THREE from 'three';
 import type { Kit } from './carmodel';
-import { SHADE } from './carmodel';
+import { GHOST, SHADE } from './carmodel';
 import { coachwork } from './vehicle';
 
 /** Distanze, in metri, entro cui un veicolo fermo si disegna intero (interni e vetri veri) o nella versione media. */
 const FULL = 13, MID = 45;
 
 export interface Resting { x: number; z: number; color: number; m: THREE.Matrix4 }
-
-/** Scrive solo la profondita' delle ombre: nell'immagine non lascia nulla. */
-const GHOST = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
 /** Veicoli fermi dello stesso modello, disegnati a istanze in tre livelli di dettaglio. */
 export class Herd {

@@ -62,6 +62,8 @@ export class Dials {
   }
 }
 
+/** Scrive solo la profondita' delle ombre: nell'immagine non lascia nulla. Fa l'ombra di un modello intero con quello medio. */
+export const GHOST = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
 /** Ombra morbida sotto il pianale: tiene l'auto attaccata alla strada anche all'ombra. */
 export const SHADE = (() => { const n = 64, d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const e = (v: number) => smooth(0, 0.3, 1 - Math.abs((v / (n - 1)) * 2 - 1)); d[(y * n + x) * 4 + 3] = 215 * e(x) * e(y); } const t = new THREE.DataTexture(d, n, n); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); })();
 const VEIL = { color: 0x5f6468, transparent: true, opacity: 0, depthWrite: false, roughness: 0.4, metalness: 0.6 };
@@ -92,7 +94,7 @@ export class CarModel {
     const paint = coachwork({ paint: new THREE.Color(s.colors[i % s.colors.length]), lamps: this.lamps }), glass = coachwork({ glass: true, lamps: this.lamps }), tag = new THREE.MeshStandardMaterial({ map: plateTexture(i), roughness: 0.5 });
     this.own.push(paint, glass, tag);
     const add = (to: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, cast = false) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; to.add(o); return o; };
-    add(near, k.corpo, paint, true); add(near, k.vetri, glass).renderOrder = 2; if (k.targhe) add(near, k.targhe, tag);
+    add(near, k.corpo, paint); add(near, k.medio, GHOST, true).receiveShadow = false; add(near, k.vetri, glass).renderOrder = 2; if (k.targhe) add(near, k.targhe, tag);
     if (k.volante && k.data.volante) { add(this.wheel, k.volante, paint); this.wheel.position.set(...k.data.volante); this.wheel.rotation.order = 'XZY'; this.wheel.rotation.x = -0.4; }
     if (k.data.quadro) this.dials.set(...k.data.quadro);
     const disc = new THREE.CircleGeometry(s.radius * 0.66, 28).rotateY(Math.PI / 2).translate(s.tyre * 0.47, 0, 0);

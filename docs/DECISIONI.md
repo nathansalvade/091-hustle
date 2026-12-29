@@ -70,7 +70,7 @@
 | Retromarcia più forte da fermo (5,2 m/s² che scendono a 3) | Con il muso su un gradino 3 m/s² non bastavano: l'auto restava ferma per un secondo e mezzo |
 | Mappa grande ridisegnata a ogni ingrandimento (`atlas.ts`) | Resta nitida fino a 9×; mentre è aperta i comandi di guida sono neutri |
 | Orologio della torre regolato sull'ora del gioco, campane alle ore | L'ora si legge nel mondo, senza interfaccia |
-| Auto in sosta vicine: ombra dal modello medio, disegno solo se inquadrate | Hanno oltre 100.000 triangoli e si disegnavano due volte, anche alle spalle: in un parcheggio pieno la scena scende da 5,2 a 3,1 milioni di triangoli |
+| Auto vicine: ombra dal modello medio; quelle in sosta si disegnano solo se inquadrate | Hanno oltre 100.000 triangoli e si disegnavano due volte, anche alle spalle: in un parcheggio pieno la scena scende da 5,2 a 3,1 milioni di triangoli |
 | `mapNewSoftBodies` di Rapier disattivato | A ogni passo rileggeva circa 17.000 collider per corpi molli che qui non esistono: circa 4 ms di CPU per fotogramma sulla macchina di prova. Da ricontrollare se si aggiorna Rapier |
 
 ## Controllo dell'allineamento
