@@ -5,7 +5,7 @@ import { Physics } from '../src/game/physics';
 import { Car } from '../src/game/car';
 import type { Actions } from '../src/game/input';
 
-const idle: Actions = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
+const idle: Actions = { x: 0, y: 0, gas: 0, brake: 0, handbrake: false, run: false, jump: false, use: false, view: false, map: false, zoom: 0, reset: false, time: 0, horn: false, pause: false, lookX: 0, lookY: 0 };
 
 /** Piano inclinato attorno all'asse x: l'auto guarda verso -z, in salita. */
 function scene(deg: number) {

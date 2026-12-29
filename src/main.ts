@@ -26,6 +26,8 @@ import { Pace } from './game/pace';
 import { Parked } from './game/parked';
 import { Figure } from './game/figure';
 import { look } from './game/folk';
+import { bustle, Sight } from './game/sight';
+import { Traffic } from './game/traffic';
 import { Crowd } from './game/crowd';
 import { lanes, quiet, walkways } from './game/paths';
 import { Fauna } from './game/fauna';
@@ -33,16 +35,17 @@ import { Riders } from './game/riders';
 import { Standing } from './game/standing';
 import { sit } from './game/gait';
 import { Skids, Smoke } from './game/tyres';
-import { Sound } from './game/audio';
+import { Sound, tolls, type Ground } from './game/audio';
+import { Atlas } from './ui/atlas';
 import { Hud } from './ui/hud';
 import { Menu, type Settings } from './ui/menu';
 import { Dissolve, Tour, type View } from './ui/tour';
 import { distanceTo, Minimap, streetAt } from './ui/minimap';
 
 const QUALITY = {
-  bassa: { ratio: 0.8, shadow: 1024, ground: 40, windows: 45, farWindows: 420, trees: [22, 110], parked: 130, people: 14, riders: 1, animals: 0.4 },
-  media: { ratio: 1.25, shadow: 2048, ground: 90, windows: 80, farWindows: 800, trees: [45, 190], parked: 220, people: 26, riders: 3, animals: 0.75 },
-  alta: { ratio: 2, shadow: 4096, ground: 180, windows: 140, farWindows: 2000, trees: [80, 320], parked: 360, people: 40, riders: 4, animals: 1 },
+  bassa: { ratio: 0.8, shadow: 1024, ground: 40, windows: 45, farWindows: 420, trees: [22, 110], parked: 130, people: 14, riders: 1, traffic: 5, animals: 0.4 },
+  media: { ratio: 1.25, shadow: 2048, ground: 90, windows: 80, farWindows: 800, trees: [45, 190], parked: 220, people: 26, riders: 3, traffic: 8, animals: 0.75 },
+  alta: { ratio: 2, shadow: 4096, ground: 180, windows: 140, farWindows: 2000, trees: [80, 320], parked: 360, people: 40, riders: 4, traffic: 10, animals: 1 },
 } as const;
 
 /** Partenza: Piazza Stazione, davanti alla facciata. */
@@ -52,6 +55,11 @@ const START = { x: 233, z: -314, yaw: 0, hour: 10.5 };
 const CAR_DISTANCE = 7;
 /** Da quanto lontano si sale in auto. */
 const REACH = 3.6;
+/** Per quanti secondi un salto chiesto in aria vale ancora all'atterraggio. */
+const BUFFER = 0.13;
+/** Campanile piu' vicino al centro della zona: Santa Maria Assunta, la Chiesa Nuova. */
+const TOWER = { x: -345, z: -16 };
+const CROWDS = { assente: 0, poco: 0.5, normale: 1 } as const;
 
 async function main() {
   const canvas = document.querySelector<HTMLCanvasElement>('#view')!, hud = new Hud(), menu = new Menu(), pace = new Pace(), veil = new Dissolve(canvas), tour = new Tour(), sound = new Sound();
@@ -126,25 +134,35 @@ async function main() {
   const standing = new Standing(ph, height, slope); standing.bikes(parked.empty()); standing.buses(propsData.props.stop, map.roads); await standing.show();
   // persone: la rete pedonale viene dalla mappa, gli aspetti si caricano mentre si gioca gia'
   const closed = (x: number, z: number) => taken(x, z) || covered(x, z) || x < W + 6 || x > E - 6 || z < N + 6 || z > S - 6;
-  const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), riders = new Riders(ph, lanes(map.roads), height, closed);
+  const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), sight = new Sight(ph), riders = new Riders(ph, lanes(map.roads), height, closed, sight), traffic = new Traffic(ph, map.roads, height, closed, sight);
   const fauna = new Fauna(ph, crowd, walks, quiet(walks, map.roads), map.lake, map.lakeY, height, closed);
-  fauna.group.name = 'animali'; standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; scene.add(standing.group, crowd.group, riders.group, fauna.group);
-  const alive = crowd.load().then(() => fauna.load()).then(() => riders.load(['turista', 'ragazza', 'studente', 'sportiva'])); alive.catch((e) => console.error(e));
+  fauna.group.name = 'animali'; standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; traffic.group.name = 'traffico'; scene.add(traffic.group, standing.group, crowd.group, riders.group, fauna.group);
+  const alive = crowd.load().then(() => fauna.load()).then(() => riders.load(['turista', 'ragazza', 'studente', 'sportiva'])).then(() => traffic.load(['signore', 'donna', 'impiegato', 'manager', 'operaio'])); alive.catch((e) => console.error(e));
   const dials = new Dials(), driver = new Figure(hero), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
   const headlight = new THREE.SpotLight(0xfff0d0, 0, 70, 0.52, 0.55, 1.3);
   scene.add(headlight, headlight.target);
   player.place(START.x, height(START.x, START.z) + 0.1, START.z, START.yaw);
-  ph.world.step();
+  ph.world.step(); traffic.survey();
 
-  const minimap = new Minimap(meta, map, propsData, prints), input = new Input(canvas);
-  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null, reach = 180, pivot: number | null = null, gap = BEAM;
+  const minimap = new Minimap(meta, map, propsData, prints), atlas = new Atlas(hud.big, minimap), input = new Input(canvas);
+  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null, reach = 180, pivot: number | null = null, gap = BEAM, leap = 0, skip = 0, lens = 62, soil: Ground = 'pietra', green = 0, chime = Math.floor(START.hour), count = 0, span = 0;
   const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
+  let horn: { x: number; z: number; yaw: number } | null = null, fresh = true;
+  traffic.onHorn = (x, z) => sound.beep(Math.hypot(x - focus.x, z - focus.z)); fauna.onFlush = (x, z) => sound.wings(Math.hypot(x - focus.x, z - focus.z));
+  /** Che cosa si calpesta, dalle vie della mappa, e quanto verde c'e' attorno. */
+  const footing = (x: number, z: number): { ground: Ground; green: number } => {
+    let kind = '', best = Infinity; for (const r of map.roads) if (!r.u) { const d = distanceTo(r.p, x, z) - r.w / 2; if (d < best) { best = d; kind = r.k; } }
+    const lush = Math.min(1, trees.list.reduce((n, t) => n + +(Math.hypot(t.x - x, t.z - z) < 25), 0) / 12);
+    if (map.decks.some((d) => inside(d.o, x, z))) return { ground: 'legno', green: lush };
+    if (covered(x, z) || taken(x, z) || best < 2.2) return { ground: ['path', 'track'].includes(kind) ? 'ghiaia' : ['pedestrian', 'living_street', 'steps'].includes(kind) || covered(x, z) || taken(x, z) ? 'pietra' : 'asfalto', green: lush };
+    return { ground: lush > 0.25 && !prints.some((p) => distanceTo(p, x, z) < 3) ? 'erba' : 'pietra', green: lush };
+  };
   const apply = (s: Settings) => {
     if (q !== QUALITY[s.quality]) pace.reset();
-    q = QUALITY[s.quality]; input.sensitivity = s.sensitivity; sound.setVolume(s.volume); tour.calm = s.calm;
+    q = QUALITY[s.quality]; input.sensitivity = s.sensitivity; sound.setVolume(s.volume, s.ambience); input.inverted = s.invert; hud.frames(s.fps ? '–' : null); tour.calm = s.calm;
     sky.setShadow(q.shadow); resize(); trees.update(focus, q.trees[0], q.trees[1], true);
   };
   const dissolve = (seconds: number) => { draw(0); veil.start(() => terrain.pending, menu.settings.calm ? 0.01 : seconds); };
@@ -155,7 +173,7 @@ async function main() {
     if (playing && !showMap && !document.pointerLockElement && await input.lock() === false && playing) hud.note('Fai clic per guidare la visuale col mouse');
   };
   /** Con la mappa aperta il mouse e' libero: altrimenti Esc lo libererebbe e il browser non passerebbe il tasto al gioco. */
-  const openMap = (on: boolean) => { showMap = on; hud.map(on); if (on) input.unlock(); else void capture(); };
+  const openMap = (on: boolean) => { showMap = on; hud.map(on, input.padActive); if (on) { atlas.open(); input.unlock(); } else void capture(); };
   const setPlaying = (on: boolean) => {
     if (on && opening) { dissolve(0.4); view.override = null; opening = false; }
     playing = on; input.enabled = on; hud.show(on); sound.menu(!on); canvas.classList.toggle('sfocato', !on);
@@ -166,7 +184,7 @@ async function main() {
   /** Torna all'apertura: la prossima partita ricomincia dalla stazione. */
   const goHome = () => {
     dissolve(0.4);
-    car = null; dials.mount(null); driver.g.visible = false; skids.clear(); first = false; pitch = 0.12; hour = START.hour; opening = true; canvas.classList.remove('sfocato');
+    car = null; dials.mount(null); driver.g.visible = false; skids.clear(); first = false; pitch = 0.12; hour = chime = START.hour; skip = 0; traffic.clear(); opening = true; canvas.classList.remove('sfocato');
     driver.g.removeFromParent(); dials.mesh.removeFromParent();
     cars.splice(spots.length).forEach((c) => c.remove()); parked.fill();
     cars.forEach((c, i) => { const [x, z, yaw] = spots[i]; if (c.active || Math.hypot(c.position.x - x, c.position.z - z) > 0.5) { c.start(); c.upright(x, height(x, z), z, yaw); } });
@@ -176,7 +194,7 @@ async function main() {
   menu.onPlay = () => setPlaying(true);
   menu.onHome = goHome;
   menu.onChange = (s) => { apply(s); still = 3; };
-  menu.onHour = (h) => { hour = h; if (opening) tour.hour = h; still = 3; };
+  menu.onHour = (h) => { hour = h; skip = 0; chime = Math.floor(h); if (opening) tour.hour = h; still = 3; };
   menu.onSound = (k) => sound.ui(k);
   canvas.addEventListener('click', () => { if (playing) input.lock(); });
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !input.freed() && playing && !navigator.webdriver) setPlaying(false); });
@@ -210,7 +228,7 @@ async function main() {
   };
 
   const update = (dt: number) => {
-    const act = input.read();
+    let act = input.read(dt);
     if (playing && act.pause) { if (showMap) openMap(false); else setPlaying(false); return; }
     if (!playing) {
       const m = input.menu;
@@ -221,8 +239,15 @@ async function main() {
       return;
     }
     if (act.map) openMap(!showMap);
+    if (showMap) {
+      // con la mappa aperta i comandi muovono la mappa: chi cammina si ferma, l'auto frena
+      atlas.move(dt, act.x, act.y, act.zoom); if (act.jump) atlas.centre(focus.x, focus.z);
+      act = { ...act, x: 0, y: 0, gas: 0, brake: 0, handbrake: true, run: false, jump: false, use: false, view: false, reset: false, horn: false, lookX: 0, lookY: 0 };
+    }
     if (act.view) { first = !first; if (first && car) { player.yaw = car.yaw; pitch = car.spec.gaze; } }
-    if (act.time) hour = (hour + 1) % 24;
+    // un'ora in un secondo: la luce scorre invece di scattare
+    if (act.time) skip += 1;
+    if (skip > 0) { const h = menu.settings.calm ? skip : Math.min(skip, dt * Math.max(1, skip)); hour = (hour + h) % 24; skip -= h; if (skip < 1e-6) skip = 0; chime = Math.floor(hour); }
     if (act.use) { if (car) leave(); else enter(); }
     if (act.reset && car) {
       // marciapiedi e ponti stanno sopra il terreno: conta la superficie sotto l'auto
@@ -235,11 +260,11 @@ async function main() {
     // direzione nel mondo, a piedi e in auto: la cambiano solo mouse e levetta destra, mai il movimento dell'auto
     player.yaw -= act.lookX;
     acc = Math.min(acc + dt, 0.1);
-    let jump = act.jump;
+    if (act.jump) leap = BUFFER; if (car) leap = 0;
     while (acc >= Physics.STEP) {
       acc -= Physics.STEP;
       for (const c of cars) if (c.active) c.step(c === car ? act : null, Physics.STEP);
-      if (!car) { player.step({ ...act, jump }, Physics.STEP); jump = false; if (player.stepped) sound.step(act.run); }
+      if (!car) { const jump = leap > 0 && player.grounded; player.step({ ...act, jump }, Physics.STEP); leap = jump ? 0 : leap - Physics.STEP; if (player.landed) sound.land(player.landed, soil); else if (player.stepped) sound.step(act.run, soil); }
       ph.world.step();
       for (const c of cars) if (c.active) { c.sync(); if (c.impact > 0) sound.crash(c.impact); for (const t of c.traces) { skids.track(t); smoke.emit(t, Physics.STEP); } }
       if (car && car.position.y < height(car.position.x, car.position.z) - 6) car.upright(car.position.x, height(car.position.x, car.position.z), car.position.z, car.yaw);
@@ -258,14 +283,18 @@ async function main() {
       const f = dir.set(0, 0, -1).applyQuaternion(car.group.quaternion), now = Math.atan2(-f.x, -f.z);
       if (first && heading !== null) player.yaw += Math.atan2(Math.sin(now - heading), Math.cos(now - heading));
       heading = now;
-      if (first) dials.update(Math.round(Math.abs(car.speed) * 3.6), car.speed < -0.5 ? 'R' : 'D', car.revs);
+      if (first) dials.update(Math.round(Math.abs(car.speed) * 3.6), car.gear, car.revs);
     }
-    if (!car || first) pivot = null;
-    const yw = player.yaw, head = car ? 1.05 : 1.62;
+    const yw = player.yaw, head = car ? 1.05 : 1.62, calm = menu.settings.calm;
+    lens += (menu.settings.fov + (car && !calm ? 7 * Math.min(1, Math.max(0, Math.abs(car.speed) - 8) / 30) : 0) - lens) * (1 - Math.exp(-dt * 4));
     dir.set(-Math.sin(yw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yw) * Math.cos(pitch));
     at.copy(focus); at.y += head;
+    if (!car) {
+      // gradini e cordoli alzano il corpo di scatto: la testa li segue con dolcezza, in volo resta incollata
+      pivot = pivot === null || Math.abs(pivot - at.y) > 0.7 ? at.y : pivot + (at.y - pivot) * (1 - Math.exp(-dt * (player.grounded ? 13 : 40))); at.y = pivot;
+    } else if (first) pivot = null;
     if (first) {
-      if (car) eye.set(...car.spec.eye).setY(car.spec.eye[1] - RIDE).applyQuaternion(car.group.quaternion).add(car.group.position); else eye.copy(at);
+      if (car) eye.set(...car.spec.eye).setY(car.spec.eye[1] - RIDE).applyQuaternion(car.group.quaternion).add(car.group.position); else { eye.copy(at); if (!calm) { const [up, side] = player.sway(); eye.y += up; eye.x += Math.cos(yw) * side; eye.z -= Math.sin(yw) * side; } }
       if (car) { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(car.group.quaternion); dir.y += f.y * 0.8; dir.normalize(); } // in salita lo sguardo sale con l'auto
       at.copy(eye).add(dir);
     } else {
@@ -301,12 +330,15 @@ async function main() {
     } else headlight.intensity = 0;
 
     streetTimer -= dt; edge -= dt;
-    if (streetTimer < 0) { streetTimer = 0.4; street = streetAt(minimap.roads, focus.x, focus.z); shore = Math.min(...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
+    if (streetTimer < 0) { streetTimer = 0.4; ({ ground: soil, green } = footing(focus.x, focus.z)); street = streetAt(minimap.roads, focus.x, focus.z); shore = Math.min(...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
     if (edge < 0 && (focus.x < W + 3 || focus.x > E - 3 || focus.z < N + 3 || focus.z > S - 3)) { hud.note('Qui finisce la zona della prima versione'); edge = 6; }
     hud.text('street', street); hud.text('clock', `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`);
     const close = !car && (cars.some((c) => c.position.distanceTo(player.pos) < REACH) || !!parked.near(player.pos, REACH));
     hud.text('hint', close ? (input.padActive ? 'Y: sali in auto' : 'E: sali in auto') : ''); hud.dash(car && { kmh: car.speed * 3.6, max: Math.ceil(car.spec.vmax * 3.6 / 20) * 20, revs: car.revs, gear: car.gear });
-    sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: car.skid } : null, horn: act.horn, shore, night });
+    const near = crowd.walkers.reduce((n, w) => n + 1 / (1 + ((w.pos.x - focus.x) ** 2 + (w.pos.z - focus.z) ** 2) / 90), 0);
+    sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: car.skid, revs: car.revs, shifting: car.box.shifting, voice: car.spec.voice, cabin: first } : null, horn: act.horn, shore, night, people: Math.min(1, near / 5), green, passing: traffic.passing(eye, rest.set(Math.cos(yw), 0, -Math.sin(yw))) });
+    rest.set(0, 0, 0); horn = act.horn && car ? { x: car.position.x, z: car.position.z, yaw: car.yaw } : null;
+    if (Math.floor(hour) !== chime) { chime = Math.floor(hour); if (chime > 6 && chime < 23) sound.bells(tolls(chime), Math.hypot(focus.x - TOWER.x, focus.z - TOWER.z)); }
   };
 
   const draw = (dt: number) => {
@@ -314,17 +346,19 @@ async function main() {
     if (view.override) { eye.copy(view.override.eye); at.copy(view.override.at); }
     camera.position.copy(eye); camera.lookAt(at);
     const c = view.override ? view.override.eye : focus;
-    const lens = view.override?.fov ?? 62;
-    if (camera.fov !== lens) { camera.fov = lens; camera.updateProjectionMatrix(); }
+    const fov = view.override ? view.override.fov ?? 62 : lens;
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked); standing.update(c.x, c.z, q.parked);
-    crowd.limit = q.people; riders.limit = q.riders; const seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars }; crowd.update(dt, seen); riders.update(dt, seen); fauna.limit = q.animals; fauna.update(dt, seen);
+    sight.aim(camera); const now = view.override?.hour ?? hour, busy = bustle(now), seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars, horn }, all = { ...seen, cars: [...cars, ...traffic.units.filter((u) => u.live)] };
+    crowd.limit = Math.ceil(q.people * busy); riders.limit = Math.round(q.riders * Math.min(1, busy * 1.3)); crowd.update(dt, all); riders.update(dt, all);
+    traffic.limit = Math.round(q.traffic * CROWDS[menu.settings.traffic] * (0.15 + 0.85 * busy)); traffic.update(dt, seen, crowd.walkers, riders.bikes, sky.night, fresh); fresh = false; fauna.limit = q.animals; fauna.update(dt, all);
     buildings.windows.night.value = sky.night; buildings.windows.awake.value = awake(view.override?.hour ?? hour); buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
     props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); for (const s of sites) s.update(c, sky.night); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
-    if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, reach, dots, false, player.yaw);
-    if (showMap) minimap.draw(hud.big, focus.x, focus.z, y, 0, dots, true);
+    if (playing) minimap.draw(hud.mini, focus.x, focus.z, y, reach, dots, player.yaw);
+    if (showMap) atlas.draw(dt, { x: focus.x, z: focus.z, yaw: y }, dots);
   };
 
   view.override = tour.frame(0);
@@ -335,6 +369,7 @@ async function main() {
 
   const auto = !new URLSearchParams(location.search).has('manuale');
   const loop = (now: number) => { const real = (now - last) / 1000, dt = Math.min(0.1, real); last = now; update(dt);
+    if (menu.settings.fps) { count++; span += real; if (span > 0.5) { hud.frames(`${Math.round(count / span)} fps`); count = span = 0; } }
     if (playing && pace.frame(real)) resize();
     // in pausa la scena e' ferma: si ridisegna solo se cambia qualcosa
     if (playing || opening || still > 0 || terrain.pending) { if (terrain.pending) still = 2; else still--; draw(playing || opening ? dt : 0); }
@@ -344,9 +379,10 @@ async function main() {
 
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
-    THREE, renderer, scene, extra, camera, player, cars, parked, standing, crowd, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
+    THREE, renderer, scene, camera, traffic, atlas, sound, player, cars, parked, standing, crowd, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
     skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
-    advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
+    advance: (s: number, h = 1 / 60) => { for (let t = 0; t < s; t += h) update(h); }, draw: () => draw(1 / 60),
+    spawn: (type: CarType, x: number, z: number, yaw: number) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); cars.push(c); return c; },
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },
   } });
   document.documentElement.dataset.pronto = '1';

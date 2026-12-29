@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { random } from '../world/detail';
 import type { Node } from './paths';
 import type { Physics } from './physics';
-import type { Car } from './car';
 import type { Player } from './player';
 import { Figure, lerpAngle } from './figure';
 import { look, type Look } from './folk';
@@ -20,14 +19,16 @@ export const NAMES = Object.keys(CAST);
 /** Distanze di comparsa e scomparsa attorno a chi guarda, in metri. */
 const NEAR = 26, FAR = 85, LOSE = 105;
 
-export interface View { x: number; z: number; camera: THREE.Camera; player: Player | null; cars: readonly Car[] }
+/** Un'auto qualsiasi, vista da chi va a piedi. `mild`: guidata con prudenza, spaventa solo da molto vicino. */
+export interface Mover { readonly position: THREE.Vector3; readonly yaw: number; readonly speed: number; readonly spec: { half: { x: number; z: number } }; readonly mild?: boolean }
+export interface View { x: number; z: number; camera: THREE.Camera; player: Player | null; cars: readonly Mover[]; /** Clacson di chi gioca: posizione e verso. */ horn?: { x: number; z: number; yaw: number } | null }
 export interface Seat { x: number; y: number; z: number; yaw: number }
 
 type Mood = 'cammina' | 'fermo' | 'aspetta' | 'scansa' | 'siede';
 export class Walker {
   readonly pos = new THREE.Vector3();
   yaw = 0; speed = 0; pace = 1.3; side = 0.4; mood: Mood = 'cammina'; timer = 0; gesture: Gesture | null = null;
-  from = 0; to = 0; seat: Seat | null = null;
+  from = 0; to = 0; seat: Seat | null = null; /** verso in cui guarda chi si ferma, se qualcosa lo richiama */ facing: number | null = null;
   readonly push = new THREE.Vector2();
   readonly motion: Motion = { phase: Math.random(), speed: 0, facing: 0, turn: 0, air: 0, vy: 0, land: 0, time: Math.random() * 60 };
   constructor(readonly figure: Figure, readonly look: string) {}
@@ -101,7 +102,7 @@ export class Crowd {
   update(dt: number, v: View) {
     if (!this.looks.length) return;
     this.frame++; v.camera.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.m.multiplyMatrices(v.camera.projectionMatrix, this.m.copy(v.camera.matrixWorld).invert()));
-    for (const w of [...this.walkers]) if (Math.hypot(w.pos.x - v.x, w.pos.z - v.z) > LOSE || this.walkers.length > this.limit) this.leave(w);
+    for (const w of [...this.walkers]) { this.ball.center.set(w.pos.x, w.pos.y + 0.9, w.pos.z); if (Math.hypot(w.pos.x - v.x, w.pos.z - v.z) > LOSE || this.limit === 0 || (this.walkers.length > this.limit && !this.frustum.intersectsSphere(this.ball))) this.leave(w); }
     // la piazza si popola in fretta all'arrivo, poi con discrezione
     const jump = this.walkers.length < this.limit * 0.35; for (let i = 0; i < (jump ? 6 : 1) && this.walkers.length < this.limit; i++) this.enter(v, jump);
     if (dt > 0) for (const w of this.walkers) this.live(w, Math.min(dt, 0.1), v);
@@ -125,14 +126,20 @@ export class Crowd {
     for (const c of v.cars) {
       const dx = w.pos.x - c.position.x, dz = w.pos.z - c.position.z, far = Math.hypot(dx, dz); if (far > 26 || Math.abs(c.position.y - w.pos.y) > 3) continue;
       const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), along = dx * fx + dz * fz, side = dx * -fz + dz * fx, h = c.spec.half, s = Math.abs(c.speed), ahead = along * Math.sign(c.speed || 1), k = side >= 0 ? 1 : -1;
-      if (s > 1.5 && ahead > -h.z && ahead < h.z + 1.5 + s * 1.1 && Math.abs(side) < h.x + 1.0) { danger = true; w.push.set(-fz * k, fx * k).multiplyScalar(3.4); }
+      if (s > 1.5 && ahead > -h.z && ahead < h.z + 1.5 + s * 1.1 && Math.abs(side) < h.x + (c.mild ? 0.25 : 1)) { danger = true; w.push.set(-fz * k, fx * k).multiplyScalar(3.4); }
       if (Math.abs(along) < h.z + 0.35 && Math.abs(side) < h.x + 0.32) { const out = (h.x + 0.33 - Math.abs(side)) * k; w.pos.x += -fz * out; w.pos.z += fx * out; w.seat = null; if (w.mood === 'siede') w.mood = 'scansa'; }
+    }
+    // al clacson chi e' davanti si volta e si sposta di lato, chi e' vicino si gira a guardare
+    if (v.horn && !w.seat && !danger && w.mood !== 'scansa') {
+      const dx = w.pos.x - v.horn.x, dz = w.pos.z - v.horn.z, fx = -Math.sin(v.horn.yaw), fz = -Math.cos(v.horn.yaw), along = dx * fx + dz * fz, side = dx * -fz + dz * fx;
+      if (along > 0 && along < 16 && Math.abs(side) < 2.2) { const k = side >= 0 ? 1 : -1; danger = true; w.push.set(-fz * k, fx * k).multiplyScalar(2.4); }
+      else if (Math.hypot(dx, dz) < 13 && w.mood === 'cammina') { w.mood = 'fermo'; w.timer = 1 + this.r(); w.facing = Math.atan2(dx, dz); }
     }
     if (danger) { w.mood = 'scansa'; w.timer = 0.7; w.seat = null; } else w.push.multiplyScalar(Math.exp(-dt * 5));
     let vx = 0, vz = 0;
-    if (w.mood === 'siede') { if (w.timer < 0) w.timer = 60; w.speed = 0; return; }
+    if (w.mood === 'siede') { if (w.timer < 0) { w.timer = 4; this.ball.center.copy(w.pos); if (!this.frustum.intersectsSphere(this.ball)) this.rise(w); } w.speed = 0; return; }
     if (w.mood === 'scansa') { vx = w.push.x; vz = w.push.y; if (w.timer < 0) { w.mood = 'fermo'; w.timer = 1.2 + this.r() * 1.5; w.gesture = null; if (!this.nodes[w.to].links.length) this.leave(w); } }
-    else if (w.mood === 'fermo') { if (w.timer < 0) w.mood = 'cammina'; }
+    else if (w.mood === 'fermo') { if (w.facing !== null) w.yaw = lerpAngle(w.yaw, w.facing, 1 - Math.exp(-dt * 5)); if (w.timer < 0) { w.mood = 'cammina'; w.facing = null; } }
     else {
       const a = this.nodes[w.from], b = this.nodes[w.to], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ex = (b.x - a.x) / l, ez = (b.z - a.z) / l;
       const cross = a.links.find((o) => o.to === w.to)?.cross, tx = b.x - ez * w.side - w.pos.x, tz = b.z + ex * w.side - w.pos.z, d = Math.hypot(tx, tz), gone = (w.pos.x - a.x) * ex + (w.pos.z - a.z) * ez;
@@ -157,6 +164,12 @@ export class Crowd {
     const y = this.height(w.pos.x, w.pos.z); w.pos.y += (y - w.pos.y) * (1 - Math.exp(-dt * 14));
     const was = w.yaw; if (s > 0.25) w.yaw = lerpAngle(w.yaw, Math.atan2(-vx, -vz), 1 - Math.exp(-dt * 7)); m.turn = Math.atan2(Math.sin(w.yaw - was), Math.cos(w.yaw - was)) / dt;
     m.phase = (m.phase + w.speed * dt / (stride(w.speed / w.figure.leg) * w.figure.leg)) % 1;
+  }
+  /** Dopo un po' chi siede si alza e riprende a camminare, mentre nessuno guarda. */
+  private rise(w: Walker) {
+    const s = w.seat!; let best = -1, reach = 9; for (const i of this.around(s.x, s.z)) { const n = this.nodes[i], l = Math.hypot(n.x - s.x, n.z - s.z); if (l < reach && this.stands(n.x, n.z)) { reach = l; best = i; } }
+    if (best < 0) return; const to = this.next(best, best); if (to === best) return;
+    const n = this.nodes[best]; w.seat = null; w.mood = 'cammina'; w.gesture = null; w.from = best; w.to = to; w.pos.set(n.x, this.height(n.x, n.z), n.z);
   }
   /** Ricomincia da capo: tutti rientrano, per esempio quando la partita torna alla stazione. */
   clear() { for (const w of [...this.walkers]) this.leave(w); }

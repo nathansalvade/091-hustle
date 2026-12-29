@@ -23,19 +23,25 @@ export class Hud {
       <div id="hud" hidden>
         <div id="mini"><canvas width="480" height="480" aria-label="Minimappa"></canvas><b aria-hidden="true">N</b></div>
         <p id="street"></p>
-        <p id="clock"></p><p id="hint"></p><p id="note" role="status"></p>
+        <p id="clock"></p><p id="fps" hidden></p><p id="hint"></p><p id="note" role="status"></p>
         <div id="dash" hidden>
           <svg viewBox="0 0 200 172" aria-hidden="true"><g id="marks"></g><path class="fondo" d="${arc(R)}"/><path id="needle" d="${arc(R)}" pathLength="100"/><path class="fondo giri" d="${arc(95)}"/><path id="revs" d="${arc(95)}" pathLength="100"/></svg>
           <strong id="kmh">0</strong><span>km/h</span><em id="gear">D1</em>
         </div>
         <p id="credit">© swisstopo · © OpenStreetMap contributors</p>
       </div>
-      <canvas id="big" hidden aria-label="Mappa di Locarno"></canvas>`);
+      <canvas id="big" hidden aria-label="Mappa di Locarno"></canvas><p id="legenda" hidden></p>`);
     this.mini = el('#mini canvas'); this.big = el('#big');
   }
 
   show(on: boolean) { el<HTMLElement>('#hud').hidden = !on; }
-  map(open: boolean) { this.big.hidden = !open; if (open) { this.big.width = innerWidth * devicePixelRatio; this.big.height = innerHeight * devicePixelRatio; } }
+  /** Mappa grande e, sotto, i comandi per tastiera o gamepad. */
+  map(open: boolean, pad = false) {
+    const l = el<HTMLElement>('#legenda'); this.big.hidden = l.hidden = !open;
+    if (open) l.textContent = pad ? 'Levetta: spostare · RT e LT: ingrandire e ridurre · A: dove sono · Select: chiudere' : 'Rotella o + e −: ingrandire e ridurre · Trascina o WASD: spostare · Spazio: dove sono · M: chiudere';
+  }
+  /** Fotogrammi al secondo; `null` li nasconde. */
+  frames(v: string | null) { const e = el<HTMLElement>('#fps'); e.hidden = v === null; if (v !== null) e.textContent = v; }
   text(id: 'street' | 'clock' | 'hint' | 'kmh' | 'gear', t: string) { const e = el(`#${id}`); if (e.textContent !== t) e.textContent = t; }
   note(t: string) { const e = el('#note'); e.textContent = t; e.classList.add('on'); clearTimeout(this.noteTimer); this.noteTimer = window.setTimeout(() => e.classList.remove('on'), 3500); }
 

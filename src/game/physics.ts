@@ -38,6 +38,9 @@ export class Physics {
     if (r <= 0.5) this.thin.add(c.handle);
   }
 
+  /** Un corpo mobile che la telecamera attraversa: un'auto di passaggio non la fa sobbalzare. */
+  pass(c: RAPIER.Collider) { this.thin.add(c.handle); }
+
   box(x: number, y: number, z: number, hx: number, hy: number, hz: number, yaw = 0) {
     return this.add(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }));
   }

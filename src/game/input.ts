@@ -64,6 +64,8 @@ export class Input {
       use: on && (hit('KeyE') || edge(3)),
       view: on && (hit('KeyV') || edge(5)),
       map: on && (hit('KeyM') || edge(8)),
+      /** Ingrandimento della mappa: tasti + e −, grilletti. */
+      zoom: on ? clamp(+this.any('Equal', 'NumpadAdd', 'BracketRight', 'PageUp') - +this.any('Minus', 'NumpadSubtract', 'Slash', 'PageDown') + bt(7) - bt(6)) : 0,
       reset: on && (hit('KeyR') || edge(12)),
       time: on ? +hit('KeyT') : 0,
       horn: on && (this.any('KeyH') || bt(11) > 0.5),
