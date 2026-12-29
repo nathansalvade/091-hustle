@@ -44,7 +44,7 @@ export class Atlas {
     if (x || y) { const v = 620 * dt / this.scale; this.go(x * v, -y * v); }
   }
 
-  draw(dt: number, me: { x: number; z: number; yaw: number }, cars: { x: number; z: number }[]) {
+  draw(dt: number, me: { x: number; z: number; yaw: number }, cars: { x: number; z: number }[], bus: { x: number; z: number } | null = null) {
     const c = this.c, d = devicePixelRatio, w = Math.round(innerWidth * d), h = Math.round(innerHeight * d), f = this.frame, k = this.scale * d, g = c.getContext('2d')!;
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; this.drawn = null; this.go(0, 0); }
     const same = (a: Frame | null) => !!a && a.x === f.x && a.z === f.z && a.zoom === f.zoom;
@@ -54,7 +54,7 @@ export class Atlas {
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#cfd6c4'; g.fillRect(0, 0, w, h);
     const r = f.zoom / this.drawn.zoom; g.imageSmoothingQuality = 'high';
     g.drawImage(this.sheet, w / 2 - (w / 2) * r + (this.drawn.x - f.x) * k, h / 2 - (h / 2) * r + (this.drawn.z - f.z) * k, w * r, h * r);
-    this.map.marks(g, w / 2 - f.x * k, h / 2 - f.z * k, k, d * 1.5, me, cars);
+    this.map.marks(g, w / 2 - f.x * k, h / 2 - f.z * k, k, d * 1.5, me, cars, null, bus);
     this.ruler(g, w, h, k, d);
   }
   /** Scala in metri e nord. */

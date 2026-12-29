@@ -101,7 +101,7 @@ export class Minimap {
   }
 
   /** Minimappa centrata su chi gioca, larga `metres`. `look`: direzione della telecamera, disegnata come un cono davanti alla freccia. */
-  draw(c: HTMLCanvasElement, x: number, z: number, yaw: number, metres: number, cars: { x: number; z: number }[], look: number | null = null) {
+  draw(c: HTMLCanvasElement, x: number, z: number, yaw: number, metres: number, cars: { x: number; z: number }[], look: number | null = null, bus: { x: number; z: number } | null = null) {
     const g = c.getContext('2d')!, w = c.width, h = c.height, k = w / metres, b = this.bounds;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#cfd6c4'; g.fillRect(0, 0, w, h);
@@ -109,15 +109,19 @@ export class Minimap {
     g.setTransform(k, 0, 0, k, w / 2 - x * k, h / 2 - z * k);
     g.drawImage(this.base, b.x0, b.z0, b.w, b.h);
     // i simboli seguono la tela, non lo schermo: restano della stessa grandezza a ogni zoom
-    this.marks(g, w / 2 - x * k, h / 2 - z * k, k, w / 200, { x, z, yaw }, cars, look);
+    this.marks(g, w / 2 - x * k, h / 2 - z * k, k, w / 200, { x, z, yaw }, cars, look, bus);
   }
 
   /** Auto e freccia di chi gioca; `size`: pixel per unita' di simbolo. */
-  marks(g: CanvasRenderingContext2D, ox: number, oz: number, k: number, size: number, me: { x: number; z: number; yaw: number }, cars: { x: number; z: number }[], look: number | null = null) {
+  marks(g: CanvasRenderingContext2D, ox: number, oz: number, k: number, size: number, me: { x: number; z: number; yaw: number }, cars: { x: number; z: number }[], look: number | null = null, bus: { x: number; z: number } | null = null) {
     const px = size / k;
     g.setTransform(k, 0, 0, k, ox, oz); g.lineJoin = 'round';
     g.fillStyle = '#1f6fb2'; g.strokeStyle = '#fff'; g.lineWidth = 1.2 * px;
     for (const a of cars) { g.beginPath(); g.arc(a.x, a.z, 3.2 * px, 0, 7); g.fill(); g.stroke(); }
+    if (bus) { // l'autobus della linea 1
+      const s = 5.4 * px; g.fillStyle = '#e8a81c'; g.beginPath(); g.roundRect(bus.x - s, bus.z - s, s * 2, s * 2, 1.8 * px); g.fill(); g.stroke();
+      g.fillStyle = '#14202b'; g.font = `700 ${8.6 * px}px Jost, 'Segoe UI', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('1', bus.x, bus.z + 0.5 * px);
+    }
     g.translate(me.x, me.z);
     if (look !== null) { // dove guarda la telecamera, che in auto e' libera dalla direzione di marcia
       const f = g.createRadialGradient(0, 0, 0, 0, 0, 46 * px); f.addColorStop(0, '#07192a66'); f.addColorStop(1, '#07192a00');

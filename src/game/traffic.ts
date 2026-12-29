@@ -46,7 +46,7 @@ export interface Unit extends Mover { type: CarType; spec: CarSpec; model: CarMo
 interface Block { x: number; z: number; r: number; v: number; ux: number; uz: number; unit: Unit | null; solid: boolean }
 
 /** Alone dei fari sull'asfalto: un velo chiaro davanti all'auto, senza luci vere. */
-const POOL = (() => { const n = 64, d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = (x / (n - 1)) * 2 - 1, v = y / (n - 1), w = 0.28 + v * 0.72; d.set([255, 238, 205, 255 * Math.max(0, 1 - (u / w) ** 2) ** 1.5 * Math.sin(Math.min(1, v * 6) * Math.PI / 2) * (1 - v) ** 2.2], (y * n + x) * 4); } const t = new THREE.DataTexture(d, n, n); t.magFilter = t.minFilter = THREE.LinearFilter; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; })();
+export const POOL = (() => { const n = 64, d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = (x / (n - 1)) * 2 - 1, v = y / (n - 1), w = 0.28 + v * 0.72; d.set([255, 238, 205, 255 * Math.max(0, 1 - (u / w) ** 2) ** 1.5 * Math.sin(Math.min(1, v * 6) * Math.PI / 2) * (1 - v) ** 2.2], (y * n + x) * 4); } const t = new THREE.DataTexture(d, n, n); t.magFilter = t.minFilter = THREE.LinearFilter; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; })();
 
 /** Traffico leggero: poche auto che girano sulle strade vere, tengono la destra, danno la precedenza e si fermano per chiunque. */
 export class Traffic {
@@ -55,6 +55,8 @@ export class Traffic {
   limit = 0;
   /** Altre persone davanti a cui fermarsi, in piedi o a terra. */
   posts: readonly { pos: THREE.Vector3; speed: number }[] = [];
+  /** L'autobus: si cede il passo a tutto lo spazio che sta per occupare. */
+  bus: { mover: Mover; sweep: () => { x: number; z: number; yaw: number }[] } | null = null;
   /** Un'auto ferma da troppo dietro a chi gioca suona: distanza e lato. */
   onHorn: (x: number, z: number) => void = () => {};
   readonly net: ReturnType<typeof network>;
@@ -63,15 +65,21 @@ export class Traffic {
   constructor(private readonly ph: Physics, roads: readonly Road[], private readonly height: (x: number, z: number) => number, closed: (x: number, z: number) => boolean, private readonly sight: Sight) { this.net = network(roads, closed); }
 
   /** Prova ogni corsia con la sagoma di un'auto: dove c'e' qualcosa si sposta di poco, altrimenti non si passa. */
-  survey() {
+  survey(coach: readonly { x: number; z: number; yaw: number }[] = []) {
     const box = new RAPIER.Cuboid(0.9, 0.35, 1.7), shut = new Set<number>(), { lanes } = this.net;
     lanes.forEach((l, i) => {
       const q = { x: 0, y: Math.sin(Math.atan2(-l.ex, -l.ez) / 2), z: 0, w: Math.cos(Math.atan2(-l.ex, -l.ez) / 2) }, n = Math.max(1, Math.ceil(l.len / 2.5));
       const clear = (off: number) => { let h = NaN; for (let k = 0; k <= n; k++) { const s = l.len * k / n, x = l.ax + l.ex * s - l.ez * off, z = l.az + l.ez * s + l.ex * off, y = this.height(x, z); if (Math.abs(y - h) > 0.9 || this.ph.world.intersectionWithShape({ x, y: y + 1.05, z }, q, box, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC)) return false; h = y; } return true; };
-      const off = [0, -0.35, 0.35, -0.7, 0.7].map((d) => l.off + d).find((o) => (l.back < 0 || o >= 0.95) && clear(o)); if (off === undefined) shut.add(i); else l.off = off;
+      const off = [0, -0.35, 0.35, -0.7, 0.7].map((d) => l.off + d).find((o) => (l.back < 0 || o >= 0.95) && clear(o)); if (off === undefined) { shut.add(i); return; } l.off = off;
+      // dove l'autobus riempie la strada e viene incontro, le auto girano da un'altra parte
+      if (coach.length && l.len > 6) { let bad = 0; const m = Math.ceil(l.len / 3); for (let k = 0; k <= m; k++) { const s = l.len * k / m, x = l.ax + l.ex * s - l.ez * off, z = l.az + l.ez * s + l.ex * off; if (coach.some((p) => Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < 3 && -Math.sin(p.yaw) * l.ex - Math.cos(p.yaw) * l.ez < -0.7 && Math.abs(-(p.x - x) * l.ez + (p.z - z) * l.ex) < 2.3)) bad++; } if (bad > (m + 1) * 0.6) { shut.add(i); this.narrow.push(i); } }
     });
     this.open = this.net.prune(shut); this.ready = true;
   }
+  /** Tratti lasciati all'autobus. */
+  readonly narrow: number[] = [];
+  /** Toglie un'auto che blocca l'autobus, se nessuno la vede. */
+  yield(u: Unit) { if (u.car || this.sight.sees(u.position.x, u.position.y + 1, u.position.z, 2.4)) return false; this.drop(u); return true; }
   /** Metri di corsie percorribili. */
   get length() { return this.open.reduce((s, i) => s + this.net.lanes[i].len, 0); }
 
@@ -124,7 +132,7 @@ export class Traffic {
     const { lanes } = this.net;
     for (let t = 0; t < 14; t++) {
       const i = this.open[Math.floor(this.r() * this.open.length)], l = lanes[i]; if (!l) return; const s = l.len * this.r(), x = l.ax + l.ex * s - l.ez * l.off, z = l.az + l.ez * s + l.ex * l.off, d = Math.hypot(x - v.x, z - v.z);
-      if (d < (first ? 30 : 55) || d > 190 || this.units.some((o) => o.live && Math.hypot(o.position.x - x, o.position.z - z) < 16) || v.cars.some((c) => Math.hypot(c.position.x - x, c.position.z - z) < 10)) continue;
+      if (d < (first ? 30 : 55) || d > 190 || this.units.some((o) => o.live && Math.hypot(o.position.x - x, o.position.z - z) < 16) || v.cars.some((c) => Math.hypot(c.position.x - x, c.position.z - z) < 10) || (this.bus && Math.hypot(this.bus.mover.position.x - x, this.bus.mover.position.z - z) < 24)) continue;
       const y = this.height(x, z); if (!first && this.sight.sees(x, y + 1, z, 2.4)) continue;
       Object.assign(u, { path: [i], s, live: true, speed: l.cruise * 0.7, yaw: Math.atan2(-l.ex, -l.ez), stuck: 0, horn: 0, claim: -1, steer: 0, tilt: 0, roll: 0 }); u.position.set(x, y, z); this.extend(u); u.collider.setEnabled(true); u.body.setTranslation({ x, y: y + RIDE, z }, true); return;
     }
@@ -152,6 +160,7 @@ export class Traffic {
     const out: Block[] = [], add = (x: number, z: number, r: number, yaw: number, speed: number, unit: Unit | null = null, solid = false) => out.push({ x, z, r, v: speed, ux: -Math.sin(yaw), uz: -Math.cos(yaw), unit, solid });
     const long = (c: Mover, unit: Unit | null) => { const l = c.spec.half.z - 0.9; for (const k of [-l, 0, l]) add(c.position.x - Math.sin(c.yaw) * k, c.position.z - Math.cos(c.yaw) * k, 0.95, c.yaw, c.speed, unit, true); };
     for (const u of on) long(u, u);
+    if (this.bus) { const { mover: m } = this.bus, h = m.spec.half; for (let k = 0.9 - h.z; k < h.z; k += 1.6) add(m.position.x - Math.sin(m.yaw) * k, m.position.z - Math.cos(m.yaw) * k, h.x, m.yaw, m.speed, null, true); for (const p of this.bus.sweep()) for (const k of [-3, 0, 3, 5]) add(p.x - Math.sin(p.yaw) * k, p.z - Math.cos(p.yaw) * k, h.x - 0.1, p.yaw, m.speed, null, true); }
     for (const c of v.cars) { long(c, null); if (Math.abs(c.speed) > 2) for (const t of [0.6, 1.2]) add(c.position.x - Math.sin(c.yaw) * c.speed * t, c.position.z - Math.cos(c.yaw) * c.speed * t, 1, c.yaw, c.speed); }
     if (v.player?.model.g.visible) { const p = v.player; add(p.pos.x, p.pos.z, 0.5, p.yaw, 0); }
     // chi aspetta sul bordo conta come se fosse gia' sulle strisce: lo si lascia passare

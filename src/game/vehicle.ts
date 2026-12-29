@@ -36,7 +36,7 @@ export function coachwork(opts: { paint?: THREE.Color; lamps?: { value: THREE.Ve
       .replace('#include <color_fragment>', dents && !glass ? 'float worn=smoothstep(.05,.2,vWear)*painted*step(.45,h13(floor(vP*vec3(70.,150.,70.)))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.165,.17),worn*.55); if(cls>2.5) diffuseColor.rgb*=1.-smoothstep(.06,.16,vWear)*.75;' : '')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(vMat.g,.42,painted);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=mix(vMat.b,.35,painted);')
-      .replace('#include <emissivemap_fragment>', 'if(cls>2.5) totalEmissiveRadiance+=diffuseColor.rgb*(cls<3.5?uLamp.x:cls<4.5?uLamp.y:.12);')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=diffuseColor.rgb; if(cls>2.5) totalEmissiveRadiance+=diffuseColor.rgb*(cls<3.5?uLamp.x:cls<4.5?uLamp.y:.12);')
       .replace('#include <normal_fragment_maps>', glass ? '' : 'vec3 fk=floor(vP*420.); normal=normalize(normal+(vec3(h13(fk),h13(fk+7.),h13(fk+13.))-.5)*.05*painted*(1.-smoothstep(1.5,6.,vViewPosition.z)));')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>${glass ? '' : '\nmaterial.clearcoat*=max(painted,step(2.5,cls)*.6);'}`)
       .replace('#include <aomap_fragment>', `
