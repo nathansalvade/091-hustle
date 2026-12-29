@@ -65,6 +65,7 @@ export class Parked {
     this.ph.world.removeCollider(c.body, false); this.list = this.list.filter((k) => k !== c); this.last.set(1e9, 0);
   }
 
+  view(sees: (x: number, y: number, z: number, r: number) => boolean) { for (const h of this.herds) h.view(sees); }
   update(x: number, z: number, far: number) {
     if (Math.hypot(this.last.x - x, this.last.y - z) < 5) return;
     this.last.set(x, z);

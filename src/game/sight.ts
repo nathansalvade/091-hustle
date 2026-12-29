@@ -5,11 +5,13 @@ import type { Physics } from './physics';
 export class Sight {
   private readonly frustum = new THREE.Frustum(); private readonly m = new THREE.Matrix4(); private readonly ball = new THREE.Sphere(); private readonly eye = new THREE.Vector3(); private readonly d = new THREE.Vector3();
   constructor(private readonly ph: Physics) {}
+  /** Dentro l'inquadratura, anche se coperto. */
+  framed(x: number, y: number, z: number, r: number) { return this.frustum.intersectsSphere(this.ball.set(this.ball.center.set(x, y, z), r)); }
   aim(c: THREE.Camera) { c.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.m.multiplyMatrices(c.projectionMatrix, this.m.copy(c.matrixWorld).invert())); this.eye.setFromMatrixPosition(c.matrixWorld); }
   /** Vero se una sfera di raggio `r` e' nell'inquadratura e nessun muro la nasconde. */
   sees(x: number, y: number, z: number, r: number, far = 260) {
     const d = this.d.set(x, y, z).sub(this.eye), l = d.length(); if (l > far) return false; if (l < r) return true;
-    if (!this.frustum.intersectsSphere(this.ball.set(this.ball.center.set(x, y, z), r))) return false;
+    if (!this.framed(x, y, z, r)) return false;
     const hit = this.ph.ray(this.eye, d.divideScalar(l), l); return hit === null || hit > l - r - 0.5;
   }
 }

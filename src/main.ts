@@ -135,6 +135,7 @@ async function main() {
   // persone: la rete pedonale viene dalla mappa, gli aspetti si caricano mentre si gioca gia'
   const closed = (x: number, z: number) => taken(x, z) || covered(x, z) || x < W + 6 || x > E - 6 || z < N + 6 || z > S - 6;
   const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), sight = new Sight(ph), riders = new Riders(ph, lanes(map.roads), height, closed, sight), traffic = new Traffic(ph, map.roads, height, closed, sight);
+  const framed = (x: number, y: number, z: number, r: number) => sight.framed(x, y, z, r);
   const fauna = new Fauna(ph, crowd, walks, quiet(walks, map.roads), map.lake, map.lakeY, height, closed);
   fauna.group.name = 'animali'; standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; traffic.group.name = 'traffico'; scene.add(traffic.group, standing.group, crowd.group, riders.group, fauna.group);
   const alive = crowd.load().then(() => fauna.load()).then(() => riders.load(['turista', 'ragazza', 'studente', 'sportiva'])).then(() => traffic.load(['signore', 'donna', 'impiegato', 'manager', 'operaio'])); alive.catch((e) => console.error(e));
@@ -350,7 +351,7 @@ async function main() {
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked); standing.update(c.x, c.z, q.parked);
-    sight.aim(camera); const now = view.override?.hour ?? hour, busy = bustle(now), seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars, horn }, all = { ...seen, cars: [...cars, ...traffic.units.filter((u) => u.live)] };
+    sight.aim(camera); parked.view(framed); standing.view(framed); const now = view.override?.hour ?? hour, busy = bustle(now), seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars, horn }, all = { ...seen, cars: [...cars, ...traffic.units.filter((u) => u.live)] };
     crowd.limit = Math.ceil(q.people * busy); riders.limit = Math.round(q.riders * Math.min(1, busy * 1.3)); crowd.update(dt, all); riders.update(dt, all);
     traffic.limit = Math.round(q.traffic * CROWDS[menu.settings.traffic] * (0.15 + 0.85 * busy)); traffic.update(dt, seen, crowd.walkers, riders.bikes, sky.night, fresh); fresh = false; fauna.limit = q.animals; fauna.update(dt, all);
     buildings.windows.night.value = sky.night; buildings.windows.awake.value = awake(now); buildings.windows.hands.value.set((now % 12) / 12, now % 1).multiplyScalar(Math.PI * 2); buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
