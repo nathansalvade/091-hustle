@@ -79,6 +79,8 @@ export class CarModel {
   private readonly wheels: { hub: THREE.Group; roll: THREE.Group; veil: THREE.Object3D }[] = [];
   private readonly wheel = new THREE.Group();
   private readonly veil = new THREE.MeshStandardMaterial(VEIL);
+  /** Ombra morbida di contatto: senza, un'auto gia' all'ombra sembra sospesa. */
+  readonly shade: THREE.Mesh;
   private readonly own: THREE.Material[] = [this.veil];
 
   /** Senza forme caricate restano i soli gruppi: basta alla fisica e ai test. */
@@ -90,6 +92,7 @@ export class CarModel {
       flip.add(roll); hub.add(flip); near.add(hub); this.wheels.push({ hub, roll, veil: new THREE.Object3D() });
     }
     lod.addLevel(near, 0); lod.position.y = -RIDE; this.group.add(lod);
+    this.shade = new THREE.Mesh(new THREE.PlaneGeometry(s.half.x * 2 + 0.55, s.half.z * 2 + 0.45).rotateX(-Math.PI / 2).translate(0, 0.05, 0), SHADE); lod.add(this.shade);
     if (!k) return;
     const paint = coachwork({ paint: new THREE.Color(s.colors[i % s.colors.length]), lamps: this.lamps }), glass = coachwork({ glass: true, lamps: this.lamps }), tag = new THREE.MeshStandardMaterial({ map: plateTexture(i), roughness: 0.5 });
     this.own.push(paint, glass, tag);
@@ -114,6 +117,6 @@ export class CarModel {
     this.veil.opacity = fast * 0.82; this.wheel.rotation.z = steer * 4;
   }
   /** Libera materiali e targa; le forme restano, le usano anche le altre auto. */
-  dispose() { for (const m of this.own) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); } }
+  dispose() { this.shade.geometry.dispose(); for (const m of this.own) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); } }
   light(front: number, rear: number) { this.lamps.value.set(front, rear); }
 }

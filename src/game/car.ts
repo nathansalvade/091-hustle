@@ -116,7 +116,7 @@ export class Car {
 
     for (let i = 0; i < 2; i++) v.setWheelSteering(i, this.steer);
     v.updateVehicle(dt, undefined, undefined, (c) => c.parent()?.handle !== this.body.handle && !c.isSensor());
-    const ground = this.tyres(v, drive, hand, gas, dt);
+    const ground = this.tyres(v, drive, hand, gas, dt); this.model.shade.visible = ground > 0.2;
 
     const drag = 0.00035 * s.mass * lv.length();
     this.body.applyImpulse({ x: -lv.x * drag * dt, y: 0, z: -lv.z * drag * dt }, true);
