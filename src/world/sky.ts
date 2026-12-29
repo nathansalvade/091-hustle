@@ -17,6 +17,9 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 // Lampioni e fari spenti o fuori portata non illuminano nulla, ma three li calcola lo stesso su ogni pixel: qui si saltano.
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight', 'if ( directLight.visible ) RE_Direct( directLight');
 
+/** Quante case hanno la luce accesa a una certa ora, da 0 a 1: molte dopo cena, poche a notte fonda. */
+export const awake = (h: number) => { const t = (h + 12) % 24; return mix(0.42, 0.035, smooth(10.2, 13.6, t)) + 0.24 * smooth(17.2, 18.6, t); };
+
 /** Meta' lato del riquadro con le ombre del sole, in metri. */
 const SHADOW = 82;
 

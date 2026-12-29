@@ -1,3 +1,8 @@
+/** Levetta senza gradino all'uscita dalla zona morta: da 0 a 1 in modo continuo. */
+export const soft = (v: number, dead = 0.14) => { const a = Math.abs(v); return a < dead ? 0 : Math.sign(v) * Math.min(1, (a - dead) / (0.97 - dead)); };
+/** Risposta della visuale: fine vicino al centro, piena in fondo alla corsa. */
+export const curve = (v: number) => v * (0.35 + 0.65 * Math.abs(v));
+
 /** Tastiera, mouse e gamepad ridotti a poche azioni indipendenti dal dispositivo. */
 export class Input {
   private readonly keys = new Set<string>();
@@ -8,6 +13,8 @@ export class Input {
   enabled = false;
   padActive = false;
   sensitivity = 1;
+  /** Asse verticale della visuale invertito, come in aereo. */
+  inverted = false;
   /** Spostamenti nel menu col gamepad, validi per l'ultimo fotogramma letto. */
   menu = { up: false, down: false, left: false, right: false, ok: false, back: false };
   private tilt = [0, 0];
@@ -17,12 +24,12 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (this.enabled && ['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
-      this.keys.add(e.code);
+      this.keys.add(e.code); this.padActive = false;
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
     addEventListener('mousemove', (e) => {
-      if (this.enabled && (document.pointerLockElement === el || e.buttons & 1)) { this.dx += e.movementX; this.dy += e.movementY; }
+      if (this.enabled && (document.pointerLockElement === el || e.buttons & 1)) { this.dx += e.movementX; this.dy += e.movementY; if (Math.abs(e.movementX) + Math.abs(e.movementY) > 3) this.padActive = false; }
     });
   }
 
@@ -37,9 +44,9 @@ export class Input {
   /** Per i test automatici. */
   hold(code: string, on: boolean) { if (on) { this.keys.add(code); this.pressed.add(code); } else this.keys.delete(code); }
 
-  /** Da chiamare una volta per fotogramma. */
-  read() {
-    const p = this.pad(), dead = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
+  /** Da chiamare una volta per fotogramma; `dt` e' la sua durata: la levetta gira alla stessa velocita' con 30 o 144 fotogrammi al secondo. */
+  read(dt = 1 / 60) {
+    const p = this.pad(), dead = (v: number) => soft(v), up = this.inverted ? -1 : 1, turn = dt * 60 * this.sensitivity;
     const edge = (k: number) => !!p?.buttons[k]?.pressed && !this.padPrev[k];
     const hit = (...k: string[]) => k.some((x) => this.pressed.has(x));
     const ax = (i: number) => dead(p?.axes[i] ?? 0), bt = (i: number) => p?.buttons[i]?.value ?? 0;
@@ -61,8 +68,8 @@ export class Input {
       time: on ? +hit('KeyT') : 0,
       horn: on && (this.any('KeyH') || bt(11) > 0.5),
       pause: hit('Escape', 'KeyP') || edge(9),
-      lookX: on ? this.dx * 0.0023 * this.sensitivity + ax(2) * 0.045 * this.sensitivity : 0,
-      lookY: on ? this.dy * 0.0023 * this.sensitivity + ax(3) * 0.03 * this.sensitivity : 0,
+      lookX: on ? this.dx * 0.0023 * this.sensitivity + curve(ax(2)) * 0.05 * turn : 0,
+      lookY: on ? up * (this.dy * 0.0023 * this.sensitivity + curve(ax(3)) * 0.034 * turn) : 0,
     };
     const lean = [0, 1].map((i) => Math.sign(ax(i)) * +(Math.abs(ax(i)) > 0.55)), flick = (i: number, s: number) => lean[i] === s && this.tilt[i] !== s;
     this.menu = { up: edge(12) || flick(1, -1), down: edge(13) || flick(1, 1), left: edge(14) || flick(0, -1), right: edge(15) || flick(0, 1), ok: edge(0), back: edge(1) };

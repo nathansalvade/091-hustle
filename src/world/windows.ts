@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cut } from './sites';
 import { SHOPS } from './names';
+import type { Glow } from './lamplight';
+import type { Opening } from './lanterns';
 
 const STRIDE = 36, CAP = 5000;
 const SHUTTERS = [0x4f6b52, 0x7d8a86, 0x5b4636, 0x3d5a48, 0x9a958a, 0x6f3f32].map((c) => new THREE.Color(c));
@@ -108,7 +110,7 @@ const VERTEX = `
   { vec3 o=(instanceMatrix*vec4(transformed,1.)).xyz, V=o-cameraPosition; vT=vec3(dot(V,instanceMatrix[0].xyz/sx.x),V.y,dot(V,instanceMatrix[2].xyz)); }`;
 
 const FRAGMENT_PARS = `
-  varying vec4 vP,vI,vM; varying vec2 vL,vS; varying vec3 vT; uniform float uNight; uniform sampler2D uSigns; float gGlass,gLit; vec3 gGlow;
+  varying vec4 vP,vI,vM; varying vec2 vL,vS; varying vec3 vT; uniform float uNight,uAwake; uniform sampler2D uSigns; float gGlass,gLit; vec3 gGlow;
   float h1(float p){ return fract(sin(p*91.345)*47453.5453); }`;
 
 /** Vano: si prosegue il raggio dentro il muro fino all'infisso, poi oltre il vetro fino a tende e stanza. */
@@ -149,7 +151,7 @@ const HOLE = `
         vec3 inside=mix(room,cloth*.55,hung);
         vec3 roll=mix(vec3(.60,.585,.55),vec3(.40,.385,.36),step(.6,h1(s+.9)))*mix(1.,.72+.28*smoothstep(.15,.5,abs(fract(q.y/.055)-.5)*2.),step(aa,.03));
         diffuseColor.rgb=mix(mix(inside,roll*shade,down),wood*shade,fr); gGlass=(1.-fr)*(1.-down);
-        float on=kind==4.||kind==13.?.85:step(h1(s+.13),.38); gLit=gGlass*on;
+        float on=kind==4.||kind==13.?.85:step(h1(s+.13),uAwake); gLit=gGlass*on;
         gGlow=mix(room*5.,cloth*1.25,hung)*mix(vec3(1.,.66,.34),vec3(1.,.84,.62),h1(s+.4));
       }
     }
@@ -168,6 +170,10 @@ export class Windows {
   readonly group = new THREE.Group();
   count = 0;
   readonly night = { value: 0 };
+  /** Quota di stanze con la luce accesa: cala a notte fonda, risale prima dell'alba. */
+  readonly awake = { value: 0.4 };
+  /** Vetrine: di sera rischiarano il marciapiede davanti. */
+  readonly shops: Glow[] = [];
   private readonly sets: Tile[] = [];
   private readonly geo = NOM.map((_, t) => [build(t, true), build(t, false)] as const);
   private readonly materials: THREE.MeshStandardMaterial[];
@@ -186,7 +192,7 @@ export class Windows {
     const [hw, hh, oy] = type === T.Loggia ? [2.5, 2.2, 0] : type === T.Arco ? [w, h - w / 2, -w / 4] : [w, h, 0], f = (v: number) => v.toFixed(4);
     m.customProgramCacheKey = () => `apertura-${type}`;
     m.onBeforeCompile = (s) => {
-      s.uniforms.uNight = this.night; s.uniforms.uSigns = signs;
+      s.uniforms.uNight = this.night; s.uniforms.uAwake = this.awake; s.uniforms.uSigns = signs;
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>${VERTEX_PARS} varying vec2 vH,vO;`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX} vH=vec2(${f(hw)},${f(hh)})*sx.xy; vO=vec2(0.,${f(oy)})*sx.xy; vS=position.xy;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_PARS} varying vec2 vH,vO; const float vType=${type}.;`)
         .replace('#include <color_fragment>', `
@@ -228,6 +234,7 @@ export class Windows {
         const tint = t === T.Vetrina ? AWNINGS[code & 3] : SHUTTERS[(seed & 7) % SHUTTERS.length];
         Z.set(f(3), 0, f(4)).normalize();
         X.crossVectors(Y, Z);
+        if (t === T.Vetrina) { const y = f(1), low = y - f(6) / 2; this.shops.push({ x: f(0) + Z.x * 0.3, y: y + 0.2, z: f(2) + Z.z * 0.3, ground: Math.min(low, y - 1), power: 4 * f(5) / 2.3, reach: 8, face: [Z.x, Z.z] }); }
         m.makeBasis(X.clone().multiplyScalar(f(5) / NOM[t][0]), Y.clone().multiplyScalar(f(6) / NOM[t][1]), Z);
         m.setPosition(f(0) + Z.x * 0.01, f(1), f(2) + Z.z * 0.01);
         m.toArray(s.mats, i * 16);
@@ -241,6 +248,11 @@ export class Windows {
       this.sets.push({ mesh, x, z, small: SMALL.has(t) });
       this.all[t].push(s);
     });
+  }
+
+  /** Aperture di tutte le facciate, per chi deve appoggiarsi a un muro senza coprirle. */
+  openings(): Opening[] {
+    return this.all.flatMap((sets, t) => sets.flatMap(({ mats: m }) => Array.from({ length: m.length / 16 }, (_, i) => { const o = i * 16; return { x: m[o + 12], y: m[o + 13], z: m[o + 14], w: Math.hypot(m[o], m[o + 2]) * NOM[t][0], h: m[o + 5] * NOM[t][1], nx: m[o + 8], nz: m[o + 10] }; })));
   }
 
   private make(t: T, near: boolean, s: Store, n: number) {

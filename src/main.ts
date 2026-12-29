@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { json, release, setAnisotropy, type MapData, type PropsData, type WorldMeta } from './world/data';
 import { makeDetail } from './world/detail';
 import { Terrain } from './world/terrain';
-import { Sky } from './world/sky';
+import { awake, Sky } from './world/sky';
 import { makeWater } from './world/water';
 import { Buildings } from './world/buildings';
 import { K, Trees } from './world/trees';
@@ -14,6 +14,8 @@ import { Rotonda } from './world/rotonda';
 import { Palacinema } from './world/palacinema';
 import { Cpt } from './world/cpt';
 import { covered, taken } from './world/sites';
+import { inside } from './world/railway';
+import { lanterns } from './world/lanterns';
 import { Physics } from './game/physics';
 import { Input } from './game/input';
 import { apart, Player } from './game/player';
@@ -84,9 +86,15 @@ async function main() {
   await step(loads[0], 0.2);
   const far = await step(loads[1]);
   await step(loads[2]); await step(loads[3]);
+  const extra = lanterns({
+    roads: map.roads, lamps: propsData.props.lamp.map(([x, , z]) => [x, z]), prints, openings: buildings.windows.openings(), shops: buildings.windows.shops, floor: (x, z) => streets.floor(x, z),
+    busy: (x, z) => taken(x, z) || covered(x, z) || trees.list.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6) || propsData.stalls.some(([a, , b]) => Math.hypot(a - x, b - z) < 3) || Object.values(propsData.props).some((l) => l.some(([a, , b]) => Math.hypot(a - x, b - z) < 1.6)) || prints.some((p) => inside(p, x, z)),
+  });
+  propsData.props.lantern = extra.wall; propsData.props.lamp.push(...extra.pole.map(([x, y, z, a]): [number, number, number, number] => [x, y - streets.lift(x, z), z, a]));
   props.build(propsData, map, (x, z) => streets.lift(x, z));
   const station = await step(new Station(detail, ph), 0.04);
   props.lamps.push(...station.lamps, ...sites.flatMap((s) => s.lamps)); props.under.push(...sites.flatMap((s) => s.under));
+  props.bake(meta, prints, buildings.windows.shops, (x, z) => streets.floor(x, z));
   const places = new THREE.Group(); places.add(...sites.map((s) => s.group));
   const water = makeWater(map.lakeY, detail);
   const sky = new Sky(renderer, scene, q.shadow);
@@ -311,7 +319,7 @@ async function main() {
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked); standing.update(c.x, c.z, q.parked);
     crowd.limit = q.people; riders.limit = q.riders; const seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars }; crowd.update(dt, seen); riders.update(dt, seen); fauna.limit = q.animals; fauna.update(dt, seen);
-    buildings.windows.night.value = sky.night; buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
+    buildings.windows.night.value = sky.night; buildings.windows.awake.value = awake(view.override?.hour ?? hour); buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
     props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); for (const s of sites) s.update(c, sky.night); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
@@ -336,7 +344,7 @@ async function main() {
 
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
-    THREE, renderer, scene, camera, player, cars, parked, standing, crowd, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
+    THREE, renderer, scene, extra, camera, player, cars, parked, standing, crowd, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
     skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) update(1 / 60); }, draw: () => draw(1 / 60),
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },

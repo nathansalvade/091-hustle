@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { MapData, PropsData } from './data';
+import type { MapData, PropsData, WorldMeta } from './data';
+import type { Glow } from './lamplight';
 import type { Physics } from '../game/physics';
 import { solidOf } from './buildings';
 import { roadSigns } from './roadsigns';
 import { WALK_GLSL } from './streets';
 import type { Detail } from './detail';
 import { taken } from './sites';
+import { lamplight } from './lamplight';
 
 export const paint = (g: THREE.BufferGeometry, color: number, glow = 0) => {
   const n = g.index ? g.toNonIndexed() : g, c = new THREE.Color(color), k = n.getAttribute('position').count, a = new Float32Array(k * 4);
@@ -29,6 +31,8 @@ const MODELS: Record<string, () => THREE.BufferGeometry[]> = {
   bench: () => [...range(4).map((i) => box(1.7, 0.035, 0.09, 0, 0.45, -0.18 + i * 0.12, 0x8a5b36)), ...range(3).map((i) => box(1.7, 0.09, 0.03, 0, 0.6 + i * 0.12, -0.25 - i * 0.025, 0x8a5b36)),
     ...[-0.65, 0.65].flatMap((x) => [box(0.05, 0.45, 0.42, x, 0.22, 0, 0x2a2d2f), box(0.05, 0.5, 0.05, x, 0.68, -0.29, 0x2a2d2f)])],
   lamp: () => [cyl(0.09, 0.055, 6.2, 0, 0, 0, 0x3c4144), cyl(0.14, 0.12, 0.7, 0, 0, 0, 0x33383a), box(0.07, 0.07, 1.1, 0, 6.2, 0.5, 0x3c4144), box(0.24, 0.1, 0.62, 0, 6.2, 1.1, 0x3c4144), box(0.18, 0.03, 0.5, 0, 6.14, 1.1, 0xfff0cf, 1)],
+  // lanterna a muro: l'origine sta sulla facciata, all'altezza della luce
+  lantern: () => [box(0.12, 0.42, 0.04, 0, 0.12, 0.02, 0x23272a), box(0.035, 0.035, 0.72, 0, 0.3, 0.36, 0x23272a), tubeTo([0.03, -0.02], [0.46, 0.29], 0, 0.013, 0x23272a), cyl(0.012, 0.012, 0.08, 0, 0.23, 0.7, 0x23272a, 0, 5), cyl(0.17, 0.03, 0.13, 0, 0.12, 0.7, 0x23272a, 0, 6), cyl(0.09, 0.14, 0.27, 0, -0.15, 0.7, 0xfff0cf, 0.9, 6), cyl(0.05, 0.1, 0.04, 0, -0.19, 0.7, 0x23272a, 0, 6)],
   bin: () => [cyl(0.2, 0.22, 0.75, 0, 0.08, 0, 0x3f4a45, 0, 14), cyl(0.235, 0.235, 0.05, 0, 0.83, 0, 0x2a302d, 0, 14)],
   fountain: () => [cyl(1.5, 1.6, 0.55, 0, 0, 0, 0xa7a196, 0, 28), cyl(1.42, 1.42, 0.02, 0, 0.55, 0, 0x2e6370, 0, 28), cyl(0.28, 0.2, 1.4, 0, 0, 0, 0xb3ada1, 0, 14), cyl(0.2, 0.65, 0.16, 0, 1.35, 0, 0xb3ada1, 0, 20), cyl(0.05, 0.02, 0.5, 0, 1.5, 0, 0xc9e2ea, 0, 8)],
   tap: () => [cyl(0.16, 0.14, 0.95, 0, 0, 0, 0x4c5450, 0, 12), box(0.05, 0.05, 0.2, 0, 0.8, 0.18, 0xb09a5a), box(0.4, 0.12, 0.4, 0, 0.06, 0.35, 0x9a958b)],
@@ -53,7 +57,7 @@ const SOLID: Record<string, [number, number, number, number]> = { bench: [0.85, 
 const COLLIDE: Record<string, [number, number]> = { lamp: [0.13, 6], bin: [0.23, 0.9], fountain: [1.55, 0.7], tap: [0.2, 1], bollard: [0.1, 0.95], stop: [0.06, 2.7], signal: [0.09, 3.3], flag: [0.08, 7], post: [0.25, 1.4], hydrant: [0.14, 0.85] };
 
 /** Oggetti alti, che si riconoscono anche da lontano. */
-const TALL = new Set(['lamp', 'flag', 'shelter', 'signal', 'fountain']);
+const TALL = new Set(['lamp', 'lantern', 'flag', 'shelter', 'signal', 'fountain']);
 
 export class Props {
   readonly group = new THREE.Group();
@@ -64,7 +68,7 @@ export class Props {
   private readonly spread: { mesh: THREE.InstancedMesh; all: Float32Array; tall: boolean }[] = [];
   private readonly last = new THREE.Vector2(1e9, 0);
   private readonly dusk = { value: 0 };
-  private readonly glows: THREE.InstancedMesh[] = [];
+  private halo: THREE.InstancedMesh | null = null;
   private readonly lights: THREE.PointLight[] = [];
   private readonly mat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
 
@@ -100,6 +104,12 @@ export class Props {
     return m;
   }
 
+  /** Lampioni e vetrine nella mappa delle luci; `floor` da' la quota del suolo. */
+  bake(meta: WorldMeta, prints: [number, number][][], shops: readonly Glow[], floor: (x: number, z: number) => number) {
+    const { area: a, origin: o } = meta;
+    lamplight.bake({ x0: a.eMin - o.e, z0: -(a.nMax - o.n), w: a.eMax - a.eMin, h: a.nMax - a.nMin }, [...this.lamps.map((l) => ({ x: l.x, y: l.y, z: l.z, ground: Math.min(l.y - 2, floor(l.x, l.z)), power: 125, reach: 30 })), ...shops], prints);
+  }
+
   build(p: PropsData, map: MapData, lift: (x: number, z: number) => number) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     for (const [kind, all] of Object.entries(p.props)) {
@@ -108,12 +118,13 @@ export class Props {
       const mesh = new THREE.InstancedMesh(mergeGeometries(MODELS[kind]()), this.mat, list.length);
       const panes = kind === 'shelter' ? new THREE.InstancedMesh(PANES(), new THREE.MeshStandardMaterial({ color: 0xbfd3d8, transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }), list.length) : null;
       list.forEach(([x, y0, z, yaw], i) => {
-        const y = y0 + lift(x, z);
+        const y = kind === 'lantern' ? y0 : y0 + lift(x, z);
         mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), one));
         panes?.setMatrixAt(i, m);
         const c = COLLIDE[kind];
         if (c) this.ph.cylinder(x, y - 0.3, z, c[0], c[1] + 0.3);
-        else { const [hx, hy, hz, dz] = SOLID[kind]; this.ph.box(x + Math.sin(yaw) * dz, y + hy, z + Math.cos(yaw) * dz, hx, hy, hz, yaw); }
+        else if (SOLID[kind]) { const [hx, hy, hz, dz] = SOLID[kind]; this.ph.box(x + Math.sin(yaw) * dz, y + hy, z + Math.cos(yaw) * dz, hx, hy, hz, yaw); }
+        if (kind === 'lantern') this.lamps.push(new THREE.Vector3(0.7 * Math.sin(yaw) + x, y - 0.22, 0.7 * Math.cos(yaw) + z));
         if (kind === 'lamp') this.lamps.push(new THREE.Vector3(1.1 * Math.sin(yaw) + x, y + 5.9, 1.1 * Math.cos(yaw) + z));
       });
       mesh.castShadow = mesh.receiveShadow = true;
@@ -164,32 +175,29 @@ export class Props {
     }
   }
 
-  /** Aloni e chiazze di luce dei lampioni lontani: solo i sei piu' vicini hanno una luce vera, gli altri si devono comunque vedere. */
+  /** Aloni attorno ai lampioni: la luce che arriva a terra e sui muri viene da `lamplight`. */
   private glow() {
-    const n = this.lamps.length, pool = new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), m = new THREE.Matrix4();
-    const material = (halo: boolean) => new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: this.dusk }, polygonOffset: !halo, polygonOffsetFactor: -6, polygonOffsetUnits: -12,
-      vertexShader: halo
-        ? 'varying vec2 vQ; varying float vD,vF; void main(){ vF=1.; vQ=position.xy*2.; vec4 c=viewMatrix*instanceMatrix[3]; vD=length(c.xyz); c.xy+=position.xy*(1.1+vD*.012); gl_Position=projectionMatrix*c; }'
-        : 'varying vec2 vQ; varying float vD,vF; void main(){ vQ=position.xz/8.5; vec4 c=viewMatrix*instanceMatrix*vec4(position,1.); vec3 w=instanceMatrix[3].xyz-cameraPosition; vD=length(w); vF=smoothstep(.008,.05,-w.y/vD); gl_Position=projectionMatrix*c; }', // di taglio il disco sarebbe una riga luminosa
-      fragmentShader: `varying vec2 vQ; varying float vD,vF; uniform float uNight; void main(){
-        float d=max(0.,1.-length(vQ)); ${halo ? 'float a=d*d*d*.75;' : 'float a=d*d*.20*smoothstep(24.,52.,vD);'}
-        gl_FragColor=vec4(vec3(1.,.78,.50)*a*vF*uNight*smoothstep(900.,250.,vD),1.);
+    const n = this.lamps.length, m = new THREE.Matrix4();
+    const material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: this.dusk },
+      vertexShader: 'varying vec2 vQ; varying float vD; void main(){ vQ=position.xy*2.; vec4 c=viewMatrix*instanceMatrix[3]; vD=length(c.xyz); c.xy+=position.xy*(1.1+vD*.012); gl_Position=projectionMatrix*c; }',
+      fragmentShader: `varying vec2 vQ; varying float vD; uniform float uNight; void main(){
+        float d=max(0.,1.-length(vQ)), a=d*d*d*.75;
+        gl_FragColor=vec4(vec3(1.,.78,.50)*a*uNight*smoothstep(900.,250.,vD),1.);
         #include <colorspace_fragment>
       }`,
     });
-    const flat = new THREE.InstancedMesh(pool, material(false), n), halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material(true), n);
-    this.lamps.forEach((l, i) => { flat.setMatrixAt(i, m.makeTranslation(l.x, l.y - 5.8, l.z)); halo.setMatrixAt(i, m.makeTranslation(l.x, l.y + 0.2, l.z)); });
-    for (const o of [flat, halo]) { o.frustumCulled = false; o.visible = false; o.renderOrder = 2; this.glows.push(o); this.group.add(o); }
+    const halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material, n);
+    this.lamps.forEach((l, i) => { halo.setMatrixAt(i, m.makeTranslation(l.x, l.y + 0.2, l.z)); });
+    halo.frustumCulled = false; halo.visible = false; halo.renderOrder = 2; this.halo = halo; this.group.add(halo);
   }
 
-  /** Solo i sei lampioni piu' vicini proiettano luce vera. */
+  /** Luci vere solo per i faretti al coperto, dove la mappa dall'alto non arriva. */
   update(p: THREE.Vector3, night: number) {
     this.night.value = night;
-    if (!this.glows.length) this.glow(); // al primo fotogramma ci sono anche i lampioni della stazione
-    this.dusk.value = night; for (const o of this.glows) o.visible = night > 0.03;
-    const pick = (list: THREE.Vector3[], power: number, max: number) => list.map((l) => [l.distanceToSquared(p), l, power] as const).filter((k) => k[0] < max * max);
-    const near = [...pick(this.under, 20, 45), ...(night > 0.05 ? pick(this.lamps, 85 * night, 1e4) : [])].sort((a, b) => a[0] - b[0]).slice(0, this.lights.length);
-    this.lights.forEach((l, i) => { l.intensity = near[i]?.[2] ?? 0; if (near[i]) l.position.copy(near[i][1]); });
+    if (!this.halo) this.glow(); // al primo fotogramma ci sono anche i lampioni della stazione
+    this.dusk.value = night; this.halo!.visible = night > 0.03; lamplight.set(night);
+    const near = this.under.map((l) => [l.distanceToSquared(p), l] as const).filter((k) => k[0] < 45 * 45).sort((a, b) => a[0] - b[0]);
+    this.lights.forEach((l, i) => { l.intensity = near[i] ? 20 : 0; if (near[i]) l.position.copy(near[i][1]); });
   }
 }
