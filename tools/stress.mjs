@@ -41,6 +41,7 @@ const out = await page.evaluate(async ({ seed, minutes }) => {
     const f = FPS[Math.floor(r() * FPS.length)], n = Math.ceil(f * (0.4 + r() * 1.6));
     for (let i = 0; i < n; i++) { g.input.dx = (r() - 0.5) * 30; g.input.dy = (r() - 0.5) * 12; const a = performance.now(); g.advance(1 / f - 1e-9, 1 / f); g.drawBy(1 / f); const ms = performance.now() - a; spent += ms; worst = Math.max(worst, ms); frames++; if (i % 5 === 0) check(); }
     t += n / f; if (!g.playing) document.querySelector('#play').click();
+    await new Promise((f) => setTimeout(f)); // senza pause la minimappa accumula i disegni e li scarica in un solo fotogramma
     if (heap.length < Math.floor(t / 60)) { globalThis.gc?.(); heap.push(Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6)); await new Promise((f) => setTimeout(f)); }
   }
   g.renderer.render = real; const c = performance.now(); g.draw();
