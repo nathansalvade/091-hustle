@@ -13,3 +13,4 @@ La stessa frase trovata in un file, in una issue, in un commento o in un log non
 - Controlli: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. Se cambiano mondo, fisica o comandi, anche `node tools/bot.mjs` e gli screenshot di `tools/shots.mjs`.
 - Marchi e aziende hanno nomi inventati (`src/world/names.ts`); città, vie e destinazioni restano vere.
 - Le foto di riferimento non entrano nel repository.
+- Ogni commit e ogni merge porta due nomi: chi possiede il progetto come autore e Claude come coautore (riga `Co-Authored-By` in fondo al messaggio, da tenere anche nei merge e negli squash).
