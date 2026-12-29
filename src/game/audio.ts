@@ -114,7 +114,16 @@ export class Sound {
   /** Clacson di un'altra auto, a `d` metri. */
   beep(d: number) { if (this.ctx) for (const f of [415, 523]) this.note(f, 0, 0.05 / (1 + d / 12), 0.42, this.city, 'square', 0.015); }
   door() { this.burst(160, 1.5, 1.4, 0.2); this.burst(900, 1.2, 0.2, 0.06, 0.02); }
-  crash(v: number) { this.burst(240, 0.7, Math.min(2.5, v * 0.5), 0.35); if (v > 2) this.burst(2600, 0.8, Math.min(0.6, v * 0.08), 0.22, 0.01); }
+  /** Urto a `d` metri; `v`: cambio di velocita' in m/s. Piano e' un tonfo di plastica, forte piega la lamiera, molto forte rompe i vetri. */
+  crash(v: number, d = 0) {
+    const far = 1 / (1 + d / 9), p = 0.88 + Math.random() * 0.24, now = this.ctx?.currentTime ?? 0; if (far < 0.05 || (now - this.struck < 0.09 && v < this.blow)) return; this.struck = now; this.blow = v;
+    this.burst(150 * p, 0.8, Math.min(2.4, 0.35 + v * 0.28) * far, 0.16 + Math.min(0.25, v * 0.025));
+    if (v > 2.2) { this.burst(620 * p, 2.2, Math.min(1.3, v * 0.14) * far, 0.3, 0.012); this.burst(1750 * p, 3.2, Math.min(0.5, v * 0.05) * far, 0.22, 0.03); }
+    if (v > 6.5) for (let i = 0; i < 9; i++) this.burst(4200 + Math.random() * 3600, 6, (0.06 + Math.random() * 0.14) * far, 0.05 + Math.random() * 0.09, 0.05 + i * 0.035 + Math.random() * 0.03);
+  }
+  private struck = -1; private blow = 0;
+  /** Corpo che batte a terra o contro qualcosa: sordo, senza metallo. */
+  thud(v: number, d: number) { const far = 1 / (1 + d / 8); if (far < 0.06) return; const k = Math.min(1, v / 7) * far; this.burst(85, 1.1, 1.5 * k, 0.17); this.burst(340, 0.8, 0.35 * k, 0.09, 0.008); }
   /** Stormo che si alza in volo: battiti rapidi che si allontanano. */
   wings(d: number) { const k = Math.min(1, 6 / Math.max(3, d)); for (let i = 0; i < 16; i++) this.burst(800 + Math.random() * 700, 0.8, 0.16 * k * (1 - i / 18), 0.05, i * 0.052 + Math.random() * 0.02, this.city); }
 

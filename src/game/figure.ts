@@ -20,7 +20,8 @@ export class Figure {
   /** Lunghezza delle gambe rispetto al protagonista: regola il passo. */
   readonly leg: number;
   readonly material: THREE.MeshStandardMaterial | null = null;
-  private readonly rest: Record<BoneName, THREE.Vector3>;
+  /** Giunture nella posa di riposo. */
+  readonly rest: Record<BoneName, THREE.Vector3>;
   private readonly sole: readonly [number, number, number];
   private readonly levels: THREE.SkinnedMesh[] = [];
 

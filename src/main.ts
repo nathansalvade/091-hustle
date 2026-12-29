@@ -16,18 +16,20 @@ import { Cpt } from './world/cpt';
 import { covered, taken } from './world/sites';
 import { inside } from './world/railway';
 import { lanterns } from './world/lanterns';
-import { Physics } from './game/physics';
+import { Physics, RAPIER } from './game/physics';
 import { Input } from './game/input';
 import { apart, Player } from './game/player';
 import { BEAM, beam, Car } from './game/car';
 import { Dials, garage, RIDE } from './game/carmodel';
 import { CARS, type CarType } from './game/carspec';
 import { Pace } from './game/pace';
-import { Parked } from './game/parked';
+import { Parked, type Spot } from './game/parked';
 import { Figure } from './game/figure';
 import { look } from './game/folk';
 import { bustle, Sight } from './game/sight';
 import { Traffic } from './game/traffic';
+import { ahead, touch } from './game/bumps';
+import { SpaiNpc } from './game/spai';
 import { Crowd } from './game/crowd';
 import { lanes, quiet, walkways } from './game/paths';
 import { Fauna } from './game/fauna';
@@ -131,7 +133,7 @@ async function main() {
   const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
   await parked.show();
   parked.group.name = 'sosta'; scene.add(parked.group);
-  const standing = new Standing(ph, height, slope); standing.bikes(parked.empty()); standing.buses(propsData.props.stop, map.roads); await standing.show();
+  const standing = new Standing(ph, height, slope); standing.bikes(parked.empty()); await standing.show();
   // persone: la rete pedonale viene dalla mappa, gli aspetti si caricano mentre si gioca gia'
   const closed = (x: number, z: number) => taken(x, z) || covered(x, z) || x < W + 6 || x > E - 6 || z < N + 6 || z > S - 6;
   const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), sight = new Sight(ph), riders = new Riders(ph, lanes(map.roads), height, closed, sight), traffic = new Traffic(ph, map.roads, height, closed, sight);
@@ -139,6 +141,7 @@ async function main() {
   const fauna = new Fauna(ph, crowd, walks, quiet(walks, map.roads), map.lake, map.lakeY, height, closed);
   fauna.group.name = 'animali'; standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; traffic.group.name = 'traffico'; scene.add(traffic.group, standing.group, crowd.group, riders.group, fauna.group);
   const alive = crowd.load().then(() => fauna.load()).then(() => riders.load(['turista', 'ragazza', 'studente', 'sportiva'])).then(() => traffic.load(['signore', 'donna', 'impiegato', 'manager', 'operaio'])); alive.catch((e) => console.error(e));
+  const spai = new SpaiNpc(ph, height); scene.add(spai.group); spai.load().catch((e) => console.error(e)); spai.onThud = (v, x, z) => sound.thud(v, Math.hypot(x - focus.x, z - focus.z)); crowd.posts = traffic.posts = spai.posts;
   const dials = new Dials(), driver = new Figure(hero), skids = new Skids((x, y, z) => ph.surface(x, y, z)), smoke = new Smoke();
   driver.g.visible = false;
   scene.add(skids.mesh, smoke.points);
@@ -187,7 +190,7 @@ async function main() {
     dissolve(0.4);
     car = null; dials.mount(null); driver.g.visible = false; skids.clear(); first = false; pitch = 0.12; hour = chime = START.hour; skip = 0; traffic.clear(); opening = true; canvas.classList.remove('sfocato');
     driver.g.removeFromParent(); dials.mesh.removeFromParent();
-    cars.splice(spots.length).forEach((c) => c.remove()); parked.fill();
+    cars.splice(spots.length).forEach((c) => c.remove()); parked.fill(); cars.forEach((c) => c.model.mend()); spai.reset();
     cars.forEach((c, i) => { const [x, z, yaw] = spots[i]; if (c.active || Math.hypot(c.position.x - x, c.position.z - z) > 0.5) { c.start(); c.upright(x, height(x, z), z, yaw); } });
     player.setActive(true); player.place(START.x, height(START.x, START.z) + 0.1, START.z, START.yaw); trees.reveal(null);
     tour.restart(); view.override = tour.frame(0); menu.home(hour);
@@ -200,15 +203,19 @@ async function main() {
   canvas.addEventListener('click', () => { if (playing) input.lock(); });
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !input.freed() && playing && !navigator.webdriver) setPlaying(false); });
 
+  /** Un'auto in sosta diventa un'auto vera, al suo posto. */
+  const awaken = (s: Spot) => {
+    parked.take(s);
+    const c = new Car(ph, s.x, s.y, s.z, s.yaw, slope(s.x, s.z), CARS[s.type].colors.indexOf(s.color) + CARS[s.type].colors.length * cars.length, s.type);
+    scene.add(c.group); cars.push(c); return c;
+  };
   const enter = () => {
     let near = cars.map((c) => [c.position.distanceTo(player.pos), c] as const).sort((x, y) => x[0] - y[0])[0];
     if (!near || near[0] > REACH) {
       // un'auto in sosta diventa vera quando ci si sale
       const s = parked.near(player.pos, REACH);
       if (!s) return;
-      parked.take(s);
-      const c = new Car(ph, s.x, s.y, s.z, s.yaw, slope(s.x, s.z), CARS[s.type].colors.indexOf(s.color) + CARS[s.type].colors.length * cars.length, s.type);
-      scene.add(c.group); cars.push(c); near = [0, c];
+      near = [0, awaken(s)];
     }
     car = near[1]; heading = null; dials.mount(car.model); if (first) { player.yaw = car.yaw; pitch = car.spec.gaze; } car.start(); car.model.driver.add(driver.g); driver.g.scale.setScalar(car.spec.half.x < 0.7 ? 0.88 : 1); player.setActive(false); sound.door();
   };
@@ -227,6 +234,24 @@ async function main() {
     }
     hud.note('Non c’è spazio per scendere qui');
   };
+
+  /** Auto in sosta e del traffico restano leggere finche' qualcuno non sta per urtarle: allora prendono peso, gomme e sospensioni. */
+  const wake = () => {
+    for (const c of [...cars, ...traffic.wrecks]) {
+      if (!c.active) continue; const v = c.body.linvel(), s = Math.hypot(v.x, v.z); if (s < 0.5) continue;
+      const next = ahead(c, v.x, v.z, Physics.STEP * 3);
+      for (const o of [...cars, ...traffic.wrecks]) if (o !== c && !o.active && Math.abs(o.position.y - c.position.y) < 2 && touch(next, ahead(o, 0, 0, 0), 0.1)) o.start();
+      for (const u of traffic.units) if (u.live && !u.car && Math.abs(u.position.y + RIDE - c.position.y) < 2 && touch(next, ahead(u, -Math.sin(u.yaw) * u.speed, -Math.cos(u.yaw) * u.speed, Physics.STEP * 3), 0.1)) traffic.loosen(u);
+      if (s > 1.2) { const k = parked.touched(next, 0.1); if (k && Math.abs(k.y + RIDE - c.position.y) < 1.5) { const n = awaken(k); n.start(); } }
+    }
+  };
+  /** Troppe auto urtate in giro: le piu' lontane tornano fra quelle in sosta, dove sono finite. */
+  const settle = () => {
+    if (cars.length - spots.length <= 10) return; let far = 110, at = -1;
+    cars.forEach((c, i) => { if (i < spots.length || c === car || c.active) return; const d = Math.hypot(c.position.x - focus.x, c.position.z - focus.z); if (d > far && !sight.sees(c.position.x, c.position.y + 0.5, c.position.z, 2.5)) { far = d; at = i; } });
+    if (at >= 0) { const [c] = cars.splice(at, 1), p = c.position; parked.put(c.type, c.tint, p.x, p.z, c.yaw); c.remove(); }
+  };
+  const moving = () => [...[...cars, ...traffic.wrecks].filter((c) => c.active).map((c) => { const v = c.body.linvel(); return { mover: c, vx: v.x, vz: v.z }; }), ...traffic.units.filter((u) => u.live && !u.car).map((u) => ({ mover: u, vx: -Math.sin(u.yaw) * u.speed, vz: -Math.cos(u.yaw) * u.speed }))];
 
   const update = (dt: number) => {
     let act = input.read(dt);
@@ -264,10 +289,13 @@ async function main() {
     if (act.jump) leap = BUFFER; if (car) leap = 0;
     while (acc >= Physics.STEP) {
       acc -= Physics.STEP;
-      for (const c of cars) if (c.active) c.step(c === car ? act : null, Physics.STEP);
+      wake(); for (const c of cars) if (c.active) c.step(c === car ? act : null, Physics.STEP);
+      for (const c of traffic.wrecks) if (c.active) c.step(null, Physics.STEP);
+      spai.sense(moving(), Physics.STEP);
       if (!car) { const jump = leap > 0 && player.grounded; player.step({ ...act, jump }, Physics.STEP); leap = jump ? 0 : leap - Physics.STEP; if (player.landed) sound.land(player.landed, soil); else if (player.stepped) sound.step(act.run, soil); }
       ph.world.step();
-      for (const c of cars) if (c.active) { c.sync(); if (c.impact > 0) sound.crash(c.impact); for (const t of c.traces) { skids.track(t); smoke.emit(t, Physics.STEP); } }
+      spai.step(Physics.STEP, (x, z, own) => ph.free(x, height(x, z) + 0.05, z, undefined, own) && !moving().some(({ mover: m, vx, vz }) => Math.hypot(vx, vz) > 1 && Math.hypot(m.position.x - x, m.position.z - z) < 9));
+      for (const c of [...cars, ...traffic.wrecks]) if (c.active) { c.feel(Physics.STEP); c.sync(); if (c.impact > 0) sound.crash(c.impact, c === car ? 0 : Math.hypot(c.position.x - focus.x, c.position.z - focus.z)); for (const t of c.traces) { skids.track(t); smoke.emit(t, Physics.STEP); } }
       if (car && car.position.y < height(car.position.x, car.position.z) - 6) car.upright(car.position.x, height(car.position.x, car.position.z), car.position.z, car.yaw);
       if (!car && player.pos.y < height(player.pos.x, player.pos.z) - 6) player.place(player.pos.x, height(player.pos.x, player.pos.z) + 0.2, player.pos.z);
     }
@@ -275,6 +303,8 @@ async function main() {
     reach += ((car ? 190 + Math.min(150, Math.abs(car.speed) * 6) : 150) - reach) * (1 - Math.exp(-dt * 1.2));
     const alpha = acc / Physics.STEP, night = sky.night;
     for (const c of cars) if (c.active) c.render(alpha, c === car && night > 0.25, c === car && act.brake > 0 && c.speed > 0.3, c === car);
+    for (const c of traffic.wrecks) if (c.active) c.render(alpha, night > 0.15, true, true);
+    spai.render(alpha, eye);
     if (car) { driver.g.visible = !first; if (!first) sit(driver, car.steer, car.spec.cabin.y < 0.2 ? 1 : car.spec.seat[1] < 0.4 ? 0.35 : 0, car.spec.floor - car.spec.seat[1]); }
     smoke.update(dt, renderer.domElement.height, 1 - night * 0.8);
     if (car) focus.copy(car.group.position); else player.render(alpha, focus);
@@ -330,7 +360,7 @@ async function main() {
       headlight.target.position.set(0, -0.6, -14).applyQuaternion(car.group.quaternion).add(car.group.position);
     } else headlight.intensity = 0;
 
-    streetTimer -= dt; edge -= dt;
+    streetTimer -= dt; edge -= dt; settle();
     if (streetTimer < 0) { streetTimer = 0.4; ({ ground: soil, green } = footing(focus.x, focus.z)); street = streetAt(minimap.roads, focus.x, focus.z); shore = Math.min(...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
     if (edge < 0 && (focus.x < W + 3 || focus.x > E - 3 || focus.z < N + 3 || focus.z > S - 3)) { hud.note('Qui finisce la zona della prima versione'); edge = 6; }
     hud.text('street', street); hud.text('clock', `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`);
@@ -351,7 +381,7 @@ async function main() {
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked); standing.update(c.x, c.z, q.parked);
-    sight.aim(camera); parked.view(framed); standing.view(framed); const now = view.override?.hour ?? hour, busy = bustle(now), seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars, horn }, all = { ...seen, cars: [...cars, ...traffic.units.filter((u) => u.live)] };
+    sight.aim(camera); if (!playing) spai.render(1, eye); spai.tidy((x, y, z) => sight.sees(x, y, z, 1)); parked.view(framed); standing.view(framed); const now = view.override?.hour ?? hour, busy = bustle(now), seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars, horn }, all = { ...seen, cars: [...cars, ...traffic.units.filter((u) => u.live)] };
     crowd.limit = Math.ceil(q.people * busy); riders.limit = Math.round(q.riders * Math.min(1, busy * 1.3)); crowd.update(dt, all); riders.update(dt, all);
     traffic.limit = Math.round(q.traffic * CROWDS[menu.settings.traffic] * (0.15 + 0.85 * busy)); traffic.update(dt, seen, crowd.walkers, riders.bikes, sky.night, fresh); fresh = false; fauna.limit = q.animals; fauna.update(dt, all);
     buildings.windows.night.value = sky.night; buildings.windows.awake.value = awake(now); buildings.windows.hands.value.set((now % 12) / 12, now % 1).multiplyScalar(Math.PI * 2); buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
@@ -380,7 +410,7 @@ async function main() {
 
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
-    THREE, renderer, scene, camera, traffic, atlas, sound, player, cars, parked, standing, crowd, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
+    THREE, RAPIER, renderer, scene, camera, traffic, atlas, sound, player, cars, parked, standing, crowd, spai, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
     skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
     advance: (s: number, h = 1 / 60) => { for (let t = 0; t < s; t += h) update(h); }, draw: () => draw(1 / 60), drawBy: draw,
     spawn: (type: CarType, x: number, z: number, yaw: number) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); cars.push(c); return c; },

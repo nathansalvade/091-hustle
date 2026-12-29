@@ -4,6 +4,7 @@ import { Herd } from './herd';
 import { CARS, TYPES, type CarType } from './carspec';
 import type { Physics, RAPIER } from './physics';
 import { random } from '../world/detail';
+import { touch, type Print } from './bumps';
 
 export interface Spot { x: number; y: number; z: number; yaw: number; type: CarType; color: number }
 interface Still extends Spot { m: THREE.Matrix4; body: RAPIER.Collider }
@@ -38,14 +39,12 @@ export class Parked {
   fill() {
     for (const c of this.list) this.ph.world.removeCollider(c.body, false);
     this.list = [];
-    const r = random(77), up = new THREE.Vector3(0, 1, 0);
+    const r = random(77);
     for (const [i, [x, , z, yaw0]] of [...this.stalls, ...this.lots].entries()) {
       const busy = r() < FULL || i >= this.stalls.length, k = r(), turn = r() < 0.35 ? Math.PI : 0, dx = (r() - 0.5) * 0.24, dz = (r() - 0.5) * 0.36, tilt = (r() - 0.5) * 0.05, tint = Math.floor(r() * 6);
       if (!busy || this.taken.some(([a, b]) => Math.hypot(a - x, b - z) < 5)) continue;
       const type = MIX.find(([, q]) => k < q)![0], yaw = yaw0 + turn + tilt, px = x + Math.cos(yaw0) * dx + Math.sin(yaw0) * dz, pz = z - Math.sin(yaw0) * dx + Math.cos(yaw0) * dz, y = this.height(px, pz);
-      const q = new THREE.Quaternion().setFromUnitVectors(up, this.slope(px, pz)).multiply(new THREE.Quaternion().setFromAxisAngle(up, yaw)), h = CARS[type].half, c = CARS[type].cabin;
-      const body = this.ph.box(px, y + (0.25 + h.y1 + c.y) / 2 + 0.1, pz, h.x, (h.y1 + c.y - 0.25) / 2 + 0.1, h.z, yaw);
-      this.list.push({ x: px, y, z: pz, yaw, type, color: CARS[type].colors[tint], m: new THREE.Matrix4().compose(new THREE.Vector3(px, y, pz), q, new THREE.Vector3(1, 1, 1)), body });
+      this.list.push(this.still(type, CARS[type].colors[tint], px, y, pz, yaw));
     }
     this.last.set(1e9, 0);
   }
@@ -63,6 +62,16 @@ export class Parked {
   take(s: Spot) {
     const c = s as Still;
     this.ph.world.removeCollider(c.body, false); this.list = this.list.filter((k) => k !== c); this.last.set(1e9, 0);
+  }
+
+  /** Auto in sosta toccate o quasi da un veicolo. */
+  touched(p: Print, gap: number): Spot | null { return this.list.find((c) => Math.abs(c.x - p.x) < 7 && Math.abs(c.z - p.z) < 7 && touch(p, { x: c.x, z: c.z, yaw: c.yaw, hx: CARS[c.type].half.x, hz: CARS[c.type].half.z }, gap)) ?? null; }
+  /** Rimette fra le auto in sosta una che era diventata vera, dove si trova adesso. */
+  put(type: CarType, color: number, x: number, z: number, yaw: number) { this.list.push(this.still(type, color, x, this.height(x, z), z, yaw)); this.last.set(1e9, 0); }
+  private still(type: CarType, color: number, x: number, y: number, z: number, yaw: number): Still {
+    const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion().setFromUnitVectors(up, this.slope(x, z)).multiply(new THREE.Quaternion().setFromAxisAngle(up, yaw)), h = CARS[type].half, c = CARS[type].cabin;
+    const body = this.ph.box(x, y + (0.25 + h.y1 + c.y) / 2 + 0.1, z, h.x, (h.y1 + c.y - 0.25) / 2 + 0.1, h.z, yaw);
+    return { x, y, z, yaw, type, color, m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)), body };
   }
 
   view(sees: (x: number, y: number, z: number, r: number) => boolean) { for (const h of this.herds) h.view(sees); }

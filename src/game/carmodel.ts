@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { smooth } from './shape';
 import { shapes } from './folk';
-import { coachwork } from './vehicle';
+import { coachwork, DENTS } from './vehicle';
 import { CARS, TYPES, type CarType } from './carspec';
 
 /** Origine del gruppo dell'auto sopra il suolo: il modello e' disegnato da terra in su. */
@@ -75,6 +75,8 @@ export class CarModel {
   /** Interni: spazio in cui si montano gli strumenti. */
   readonly cabin = new THREE.Group();
   readonly dials = new THREE.Vector3();
+  /** Ammaccature: punto e raggio, e di quanto rientra la lamiera. */
+  readonly dents = { at: { value: Array.from({ length: DENTS }, () => new THREE.Vector4()) }, push: { value: Array.from({ length: DENTS }, () => new THREE.Vector3()) } };
   private readonly lamps = { value: new THREE.Vector2(0.12, 0.12) };
   private readonly wheels: { hub: THREE.Group; roll: THREE.Group; veil: THREE.Object3D }[] = [];
   private readonly wheel = new THREE.Group();
@@ -94,14 +96,14 @@ export class CarModel {
     lod.addLevel(near, 0); lod.position.y = -RIDE; this.group.add(lod);
     this.shade = new THREE.Mesh(new THREE.PlaneGeometry(s.half.x * 2 + 0.55, s.half.z * 2 + 0.45).rotateX(-Math.PI / 2).translate(0, 0.05, 0), SHADE); lod.add(this.shade);
     if (!k) return;
-    const paint = coachwork({ paint: new THREE.Color(s.colors[i % s.colors.length]), lamps: this.lamps }), glass = coachwork({ glass: true, lamps: this.lamps }), tag = new THREE.MeshStandardMaterial({ map: plateTexture(i), roughness: 0.5 });
-    this.own.push(paint, glass, tag);
+    const paint = coachwork({ paint: new THREE.Color(s.colors[i % s.colors.length]), lamps: this.lamps, dents: this.dents }), rim = coachwork({ lamps: this.lamps }), glass = coachwork({ glass: true, lamps: this.lamps, dents: this.dents }), tag = new THREE.MeshStandardMaterial({ map: plateTexture(i), roughness: 0.5 });
+    this.own.push(paint, rim, glass, tag);
     const add = (to: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, cast = false) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; to.add(o); return o; };
     add(near, k.corpo, paint); add(near, k.medio, GHOST, true).receiveShadow = false; add(near, k.vetri, glass).renderOrder = 2; if (k.targhe) add(near, k.targhe, tag);
-    if (k.volante && k.data.volante) { add(this.wheel, k.volante, paint); this.wheel.position.set(...k.data.volante); this.wheel.rotation.order = 'XZY'; this.wheel.rotation.x = -0.4; }
+    if (k.volante && k.data.volante) { add(this.wheel, k.volante, rim); this.wheel.position.set(...k.data.volante); this.wheel.rotation.order = 'XZY'; this.wheel.rotation.x = -0.4; }
     if (k.data.quadro) this.dials.set(...k.data.quadro);
     const disc = new THREE.CircleGeometry(s.radius * 0.66, 28).rotateY(Math.PI / 2).translate(s.tyre * 0.47, 0, 0);
-    for (const w of this.wheels) { add(w.roll, k.ruota, paint, true); const v = add(w.roll, disc, this.veil); v.visible = false; v.renderOrder = 1; w.veil = v; }
+    for (const w of this.wheels) { add(w.roll, k.ruota, rim, true); const v = add(w.roll, disc, this.veil); v.visible = false; v.renderOrder = 1; w.veil = v; }
     const mid = new THREE.Group(), far = new THREE.Group(); add(mid, k.medio, paint, true); add(far, k.lontano, paint, true); lod.addLevel(mid, 26); lod.addLevel(far, 70);
   }
 
@@ -116,6 +118,16 @@ export class CarModel {
     });
     this.veil.opacity = fast * 0.82; this.wheel.rotation.z = steer * 4;
   }
+  /** Aggiunge un colpo in `p` (metri dal suolo, muso verso -z). Colpi vicini si sommano; oltre il limite cede il posto il meno profondo. */
+  dent(p: THREE.Vector3, dir: THREE.Vector3, depth: number) {
+    const { at, push } = this.dents; let i = at.value.findIndex((d) => d.w > 0 && Math.hypot(d.x - p.x, d.y - p.y, d.z - p.z) < 0.45);
+    if (i < 0) i = at.value.findIndex((d) => d.w === 0);
+    if (i < 0) { i = 0; push.value.forEach((d, k) => { if (d.length() < push.value[i].length()) i = k; }); if (push.value[i].length() >= depth) return; push.value[i].set(0, 0, 0); at.value[i].w = 0; }
+    if (!at.value[i].w) at.value[i].set(p.x, p.y, p.z, 0);
+    push.value[i].addScaledVector(dir, depth).clampLength(0, 0.24); at.value[i].w = Math.max(at.value[i].w, 0.42 + depth * 2.6);
+  }
+  /** Rimette a nuovo la carrozzeria. */
+  mend() { for (const d of this.dents.at.value) d.set(0, 0, 0, 0); for (const d of this.dents.push.value) d.set(0, 0, 0); }
   /** Libera materiali e targa; le forme restano, le usano anche le altre auto. */
   dispose() { this.shade.geometry.dispose(); for (const m of this.own) { (m as THREE.MeshStandardMaterial).map?.dispose(); m.dispose(); } }
   light(front: number, rear: number) { this.lamps.value.set(front, rear); }
