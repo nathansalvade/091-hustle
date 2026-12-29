@@ -48,7 +48,7 @@ export class Fauna {
   /** Uno stormo si e' appena alzato in volo. */
   onFlush: (x: number, z: number) => void = () => {};
   private readonly r = random(77); private readonly a = new THREE.Vector3(); private readonly b = new THREE.Vector3(); private readonly frustum = new THREE.Frustum(); private readonly m = new THREE.Matrix4(); private readonly ball = new THREE.Sphere(new THREE.Vector3(), 1);
-  private readonly flocks = [0, 1].map(() => ({ x: 1e9, z: 1e9 })); private readonly shore: { x: number; z: number }[] = []; private near: Node[] = []; private seen = new THREE.Vector2(1e9, 0);
+  private readonly flocks = [0, 1].map(() => ({ x: 1e9, z: 1e9 })); private readonly shore: { x: number; z: number }[] = []; private near: Node[] = []; private tick = 0; private seen = new THREE.Vector2(1e9, 0);
 
   constructor(private readonly ph: Physics, private readonly crowd: Crowd, private readonly nodes: readonly Node[], private readonly calm: ReadonlySet<Node>, lake: readonly (readonly (readonly [number, number])[])[], private readonly lakeY: number, private readonly height: (x: number, z: number) => number, private readonly closed: (x: number, z: number) => boolean) {
     LAKE.value = lakeY;
@@ -66,13 +66,14 @@ export class Fauna {
 
   update(dt: number, v: View) {
     if (!this.all.length) return;
+    this.tick++;
     v.camera.updateMatrixWorld(); this.frustum.setFromProjectionMatrix(this.m.multiplyMatrices(v.camera.projectionMatrix, this.m.copy(v.camera.matrixWorld).invert()));
     if (Math.hypot(this.seen.x - v.x, this.seen.y - v.z) > 15) { this.seen.set(v.x, v.z); this.near = this.nodes.filter((n) => Math.abs(n.x - v.x) < 90 && Math.abs(n.z - v.z) < 90 && !this.closed(n.x, n.z)); }
     const count: Record<string, number> = {};
     for (const a of this.all) {
       const i = count[a.kind] = (count[a.kind] ?? 0) + 1; if (i > Math.ceil(MOST[a.kind] * this.limit) || this.limit === 0) { this.gone(a); continue; }
       const far = Math.hypot(a.pos.x - v.x, a.pos.z - v.z); if (a.live && far > (a.kind === 'swans' || a.kind === 'ducks' || a.kind === 'gulls' ? 190 : 110)) this.gone(a);
-      if (!a.live) { if (dt > 0) this.enter(a, v); if (!a.live) continue; }
+      if (!a.live) { if (dt > 0 && (this.tick + this.all.indexOf(a)) % 6 === 0) this.enter(a, v); if (!a.live) continue; }
       if (dt > 0) { const h = Math.min(dt, 0.1); a.time += h; a.timer -= h; this[a.kind](a, h, v); if (!a.live) continue; }
       this.show(a, v);
     }

@@ -49,12 +49,30 @@ export function lampMap(plan: Plan, glows: readonly Glow[], solid: Uint8Array) {
   return out;
 }
 
+/**
+ * Quanto cielo vede ogni metro di suolo, da 0 a 1: poco nei vicoli e sotto i portici, tutto in piazza. Media delle celle coperte in
+ * due riquadri, largo e stretto. `crowns`: chiome degli alberi, che coprono solo in parte. Il secondo canale e' la quota del suolo.
+ */
+export function skyMap(plan: Plan, solid: Uint8Array, crowns: readonly { x: number; z: number; r: number }[], floor: (x: number, z: number) => number) {
+  const { w, h, x0, z0 } = plan, cover = Float32Array.from(solid), out = new Uint8Array(w * h * 2), sum = new Float64Array((w + 1) * (h + 1));
+  for (const c of crowns) { const r = Math.min(7, c.r), cx = c.x - x0, cz = c.z - z0; for (let j = Math.max(0, Math.ceil(cz - r)); j < Math.min(h, cz + r); j++) for (let i = Math.max(0, Math.ceil(cx - r)); i < Math.min(w, cx + r); i++) if (Math.hypot(i - cx, j - cz) < r) cover[j * w + i] = Math.max(cover[j * w + i], 0.55); }
+  for (let j = 0; j < h; j++) { let row = 0; for (let i = 0; i < w; i++) { row += cover[j * w + i]; sum[(j + 1) * (w + 1) + i + 1] = sum[j * (w + 1) + i + 1] + row; } }
+  const mean = (i: number, j: number, r: number) => { const a = Math.max(0, i - r), b = Math.min(w, i + r + 1), c = Math.max(0, j - r), d = Math.min(h, j + r + 1); return (sum[d * (w + 1) + b] - sum[c * (w + 1) + b] - sum[d * (w + 1) + a] + sum[c * (w + 1) + a]) / ((b - a) * (d - c)); };
+  const coarse = Math.ceil(w / 4) + 1, level = new Float32Array(coarse * (Math.ceil(h / 4) + 1)); for (let k = 0; k < level.length; k++) level[k] = floor(x0 + (k % coarse) * 4, z0 + Math.floor(k / coarse) * 4);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const wide = mean(i, j, 9), tight = mean(i, j, 2), v = Math.max(0.42, 1 - 0.6 * wide ** 1.15 - 0.18 * tight), k = (j * w + i) * 2;
+    out[k] = Math.round(v * 255); out[k + 1] = Math.max(0, Math.min(255, Math.round((level[Math.round(j / 4) * coarse + Math.round(i / 4)] - BASE) / TALL * 255)));
+  }
+  return out;
+}
+
 // Un solo valore per tutti i materiali: three copia gli uniform di ogni programma, qui la copia e' l'originale.
 const same = <T extends { clone(): T }>(v: T) => { v.clone = () => v; return v; };
 const map = same(new THREE.DataTexture(new Uint8Array([0, 128, 128, 0]), 1, 1)); map.needsUpdate = true;
+const open = same(new THREE.DataTexture(new Uint8Array([255, 0]), 1, 1, THREE.RGFormat)); open.needsUpdate = true;
 const rect = same(new THREE.Vector4(0, 0, 1, 1)), power = same(new THREE.Vector4(1, 0.77, 0.5, 0)); // tinta e accensione
-Object.assign(THREE.ShaderLib.physical.uniforms, { uLampMap: { value: map }, uLampRect: { value: rect }, uLampTone: { value: power } });
-THREE.ShaderChunk.lights_physical_pars_fragment += '\nuniform sampler2D uLampMap; uniform vec4 uLampRect,uLampTone;\n';
+Object.assign(THREE.ShaderLib.physical.uniforms, { uLampMap: { value: map }, uOpenMap: { value: open }, uLampRect: { value: rect }, uLampTone: { value: power } });
+THREE.ShaderChunk.lights_physical_pars_fragment += '\nuniform sampler2D uLampMap,uOpenMap; uniform vec4 uLampRect,uLampTone;\n';
 THREE.ShaderChunk.lights_fragment_begin += `
 #ifdef STANDARD
 if(uLampTone.w>.01){
@@ -76,10 +94,26 @@ if(uLampTone.w>.01){
 #endif
 `;
 
+// Luce del cielo: piena in alto e all'aperto, ridotta vicino al suolo dove gli edifici la coprono. I tetti restano fuori.
+THREE.ShaderChunk.aomap_fragment += `
+#ifdef STANDARD
+{
+  mat3 openV=mat3(viewMatrix); vec3 openP=cameraPosition-vViewPosition*openV, openN=normal*openV; vec2 openU=(openP.xz+openN.xz*1.5-uLampRect.xy)/uLampRect.zw;
+  if(openU.x>0.&&openU.y>0.&&openU.x<1.&&openU.y<1.){
+    vec2 openS=textureLod(uOpenMap,openU,0.).rg; float openH=openP.y-(openS.g*${TALL}.+(${BASE}.));
+    float openK=mix(openS.r,1.,max(smoothstep(1.5,15.,openH),step(2.2,openH)*smoothstep(.3,.7,openN.y)));
+    reflectedLight.indirectDiffuse*=openK; reflectedLight.indirectSpecular*=mix(1.,openK,.7);
+  }
+}
+#endif
+`;
+
 export const lamplight = {
   /** Sostituisce la mappa: da chiamare una volta, a citta' montata. */
-  bake(plan: Plan, glows: readonly Glow[], prints: readonly (readonly (readonly [number, number])[])[]) {
-    map.image = { data: lampMap(plan, glows, footprint(plan, prints)), width: plan.w, height: plan.h } as unknown as typeof map.image;
+  bake(plan: Plan, glows: readonly Glow[], prints: readonly (readonly (readonly [number, number])[])[], crowns: readonly { x: number; z: number; r: number }[], floor: (x: number, z: number) => number) {
+    const solid = footprint(plan, prints);
+    open.image = { data: skyMap(plan, solid, crowns, floor), width: plan.w, height: plan.h } as unknown as typeof open.image; open.unpackAlignment = 1; open.minFilter = open.magFilter = THREE.LinearFilter; open.dispose(); open.needsUpdate = true;
+    map.image = { data: lampMap(plan, glows, solid), width: plan.w, height: plan.h } as unknown as typeof map.image;
     map.minFilter = map.magFilter = THREE.LinearFilter; map.needsUpdate = true; map.dispose(); rect.set(plan.x0, plan.z0, plan.w, plan.h);
   },
   set(night: number) { power.w = night; },

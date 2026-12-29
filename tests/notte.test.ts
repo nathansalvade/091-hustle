@@ -14,7 +14,7 @@ import { bustle } from '../src/game/sight';
 import { network } from '../src/game/traffic';
 import { tolls } from '../src/game/audio';
 import { fit, keep, MOST, zoomAt } from '../src/ui/atlas';
-import { footprint, lampMap, type Glow } from '../src/world/lamplight';
+import { footprint, lampMap, skyMap, type Glow } from '../src/world/lamplight';
 import { lanterns } from '../src/world/lanterns';
 import { awake } from '../src/world/sky';
 import type { MapData, Road } from '../src/world/data';
@@ -125,4 +125,17 @@ describe('lanterne', () => {
     const roads = [road('residential', 6, [[0, 0], [100, 0]])], some = lanterns({ ...o, roads, lamps: [], prints: [] }); expect(some.pole.length).toBeGreaterThan(1); for (const [, , z] of some.pole) expect(Math.abs(z)).toBeGreaterThan(3);
     expect(lanterns({ ...o, roads, lamps: [[10, 4], [30, 4], [50, 4], [70, 4], [90, 4]], prints: [] }).pole).toHaveLength(0);
   });
+});
+
+describe('cielo visibile dal suolo', () => {
+  const plan = { x0: 0, z0: 0, w: 80, h: 80 }, solid = new Uint8Array(80 * 80);
+  // Due case con in mezzo un vicolo di 3 m; il resto e' piazza.
+  for (let j = 10; j < 50; j++) for (let i = 10; i < 43; i++) if (i < 25 || i >= 28) solid[j * 80 + i] = 1;
+  const out = skyMap(plan, solid, [{ x: 65, z: 20, r: 5 }], () => 200), at = (x: number, z: number) => out[(z * 80 + x) * 2] / 255;
+  it('e pieno in piazza, poco nel vicolo, parziale sotto gli alberi', () => {
+    expect(at(65, 65)).toBeGreaterThan(0.98);
+    expect(at(26, 30)).toBeLessThan(0.62); expect(at(26, 30)).toBeGreaterThanOrEqual(0.41);
+    expect(at(65, 20)).toBeLessThan(0.9); expect(at(65, 20)).toBeGreaterThan(at(26, 30));
+  });
+  it('tiene la quota del suolo', () => { const v = out[1]; for (let k = 1; k < out.length; k += 2) expect(out[k]).toBe(v); });
 });

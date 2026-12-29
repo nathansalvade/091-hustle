@@ -102,7 +102,7 @@ async function main() {
   props.build(propsData, map, (x, z) => streets.lift(x, z));
   const station = await step(new Station(detail, ph), 0.04);
   props.lamps.push(...station.lamps, ...sites.flatMap((s) => s.lamps)); props.under.push(...sites.flatMap((s) => s.under));
-  props.bake(meta, prints, buildings.windows.shops, (x, z) => streets.floor(x, z));
+  props.bake(meta, prints, buildings.windows.shops, trees.list, (x, z) => streets.floor(x, z));
   const places = new THREE.Group(); places.add(...sites.map((s) => s.group));
   const water = makeWater(map.lakeY, detail);
   const sky = new Sky(renderer, scene, q.shadow);
@@ -353,7 +353,7 @@ async function main() {
     sight.aim(camera); const now = view.override?.hour ?? hour, busy = bustle(now), seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars, horn }, all = { ...seen, cars: [...cars, ...traffic.units.filter((u) => u.live)] };
     crowd.limit = Math.ceil(q.people * busy); riders.limit = Math.round(q.riders * Math.min(1, busy * 1.3)); crowd.update(dt, all); riders.update(dt, all);
     traffic.limit = Math.round(q.traffic * CROWDS[menu.settings.traffic] * (0.15 + 0.85 * busy)); traffic.update(dt, seen, crowd.walkers, riders.bikes, sky.night, fresh); fresh = false; fauna.limit = q.animals; fauna.update(dt, all);
-    buildings.windows.night.value = sky.night; buildings.windows.awake.value = awake(view.override?.hour ?? hour); buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
+    buildings.windows.night.value = sky.night; buildings.windows.awake.value = awake(now); buildings.windows.hands.value.set((now % 12) / 12, now % 1).multiplyScalar(Math.PI * 2); buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
     props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); for (const s of sites) s.update(c, sky.night); buildings.cull(c.x, c.z);
     renderer.render(scene, camera);
     const y = car ? car.yaw : player.yaw, dots = cars.filter((k) => k !== car).map((k) => ({ x: k.position.x, z: k.position.z }));
@@ -381,7 +381,7 @@ async function main() {
   Object.assign(window, { __gioco: {
     THREE, renderer, scene, camera, traffic, atlas, sound, player, cars, parked, standing, crowd, riders, fauna, alive, ph, input, trees, height, terrain, view, tour, menu, eye: () => eye.clone(),
     skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
-    advance: (s: number, h = 1 / 60) => { for (let t = 0; t < s; t += h) update(h); }, draw: () => draw(1 / 60),
+    advance: (s: number, h = 1 / 60) => { for (let t = 0; t < s; t += h) update(h); }, draw: () => draw(1 / 60), drawBy: draw,
     spawn: (type: CarType, x: number, z: number, yaw: number) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); cars.push(c); return c; },
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },
   } });

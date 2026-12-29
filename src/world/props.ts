@@ -104,10 +104,10 @@ export class Props {
     return m;
   }
 
-  /** Lampioni e vetrine nella mappa delle luci; `floor` da' la quota del suolo. */
-  bake(meta: WorldMeta, prints: [number, number][][], shops: readonly Glow[], floor: (x: number, z: number) => number) {
+  /** Lampioni e vetrine nella mappa delle luci, edifici e chiome in quella del cielo; `floor` da' la quota del suolo. */
+  bake(meta: WorldMeta, prints: [number, number][][], shops: readonly Glow[], crowns: readonly { x: number; z: number; r: number }[], floor: (x: number, z: number) => number) {
     const { area: a, origin: o } = meta;
-    lamplight.bake({ x0: a.eMin - o.e, z0: -(a.nMax - o.n), w: a.eMax - a.eMin, h: a.nMax - a.nMin }, [...this.lamps.map((l) => ({ x: l.x, y: l.y, z: l.z, ground: Math.min(l.y - 2, floor(l.x, l.z)), power: 125, reach: 30 })), ...shops], prints);
+    lamplight.bake({ x0: a.eMin - o.e, z0: -(a.nMax - o.n), w: a.eMax - a.eMin, h: a.nMax - a.nMin }, [...this.lamps.map((l) => ({ x: l.x, y: l.y, z: l.z, ground: Math.min(l.y - 2, floor(l.x, l.z)), power: 125, reach: 30 })), ...shops], prints, crowns, floor);
   }
 
   build(p: PropsData, map: MapData, lift: (x: number, z: number) => number) {
