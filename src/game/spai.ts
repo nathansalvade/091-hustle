@@ -51,7 +51,7 @@ export class SpaiNpc {
   private readonly motion: Motion = { phase: 0, speed: 0, facing: 0, turn: 0, air: 0, vy: 0, land: 0, time: 0 };
   private clock = 0; private stuck = 0; private hush = 0; private keys: Key[] = PRONE;
   private readonly lie = { q: {} as Record<BoneName, THREE.Quaternion>, hips: new THREE.Vector3() };
-  private readonly shove = new THREE.Vector2();
+  private readonly shove = new THREE.Vector2(); /** di quanto si sposta rialzandosi */ private readonly aside = new THREE.Vector2(); private lost = false;
 
   constructor(private readonly ph: Physics, private readonly height: (x: number, z: number) => number) {
     this.group.name = SPAI_NPC; this.pos.y = height(this.pos.x, this.pos.z);
@@ -84,7 +84,7 @@ export class SpaiNpc {
   /** Il corpo si affida alla fisica, dalla posa in cui si trova. */
   fall() {
     if (!this.figure || this.ragdoll) return;
-    this.capsule.setEnabled(false); this.ragdoll = new Ragdoll(this.ph, this.figure); this.phase = 'cade'; this.speed = 0; this.shove.set(0, 0);
+    this.capsule.setEnabled(false); this.ragdoll = new Ragdoll(this.ph, this.figure, this.height); this.phase = 'cade'; this.speed = 0; this.shove.set(0, 0);
   }
 
   /** Dopo ogni passo della fisica. */
@@ -94,11 +94,13 @@ export class SpaiNpc {
     if (r) {
       r.step(dt); const h = r.limbs.hips.p1; this.pos.set(h.x, h.y, h.z); this.posts[1].pos.copy(r.limbs.head.p1); this.posts[2].pos.copy(r.limbs.foot0.p1).lerp(r.limbs.foot1.p1, 0.5);
       if (r.thud > 1.4 && this.hush < 0) { this.hush = 0.14; this.onThud(r.thud, h.x, h.z); }
-      if (!Number.isFinite(h.x + h.y + h.z) || h.y < this.height(h.x, h.z) - 4 || r.gap() > 0.5) { this.reset(); return; }
-      if (r.still > REST && clear(h.x, h.z, r.colliders)) this.rise();
+      if (!Number.isFinite(h.x + h.y + h.z) || h.y < this.height(h.x, h.z) - 4 || r.gap() > 1.2) { this.reset(); return; }
+      // accanto a una panchina o a un tronco non ci si alza: ci si sposta fin dove c'e' posto
+      if (r.still > REST) for (const d of r.still > REST + 2 ? [0, 0.4, 0.8, 1.2, 1.7, 2.3] : [0]) for (let k = 0; k < (d ? 8 : 1); k++) { const x = h.x + Math.cos(k * 0.785) * d, z = h.z + Math.sin(k * 0.785) * d; if (Math.abs(this.height(x, z) - this.height(h.x, h.z)) < 0.6 && clear(x, z, r.colliders)) { this.rise(); this.aside.set(x - h.x, z - h.z); return; } }
+      this.lost = r.still > 25;
       return;
     }
-    if (this.phase === 'si alza') { if (this.clock > UP) { this.phase = 'torna'; this.clock = 0; this.stuck = 0; } return; }
+    if (this.phase === 'si alza') { const k = Math.min(1, dt / Math.max(dt, UP * 0.7 - this.clock)); this.pos.x += this.aside.x * k; this.pos.z += this.aside.y * k; this.aside.multiplyScalar(1 - k); if (this.clock > UP) { this.phase = 'torna'; this.clock = 0; this.stuck = 0; } return; }
     this.walk(dt);
     this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y + 0.88, z: this.pos.z }); for (const p of this.posts) p.pos.copy(this.pos);
   }
@@ -131,10 +133,11 @@ export class SpaiNpc {
     m.turn = Math.atan2(Math.sin(this.yaw - was), Math.cos(this.yaw - was)) / dt; m.phase = (m.phase + this.speed * dt / (stride(this.speed / this.figure!.leg) * this.figure!.leg)) % 1;
   }
   /** Lontano dagli occhi, chi non riesce a tornare riprende il suo posto. */
-  tidy(seen: (x: number, y: number, z: number) => boolean) { if (this.phase !== 'fermo' && !this.ragdoll && this.stuck > 6 && !seen(this.pos.x, this.pos.y + 1, this.pos.z) && !seen(SPAI_POST.x, this.pos.y + 1, SPAI_POST.z)) this.reset(); }
+  tidy(seen: (x: number, y: number, z: number) => boolean) { if (((this.phase !== 'fermo' && !this.ragdoll && this.stuck > 6) || this.lost) && !seen(this.pos.x, this.pos.y + 1, this.pos.z) && !seen(SPAI_POST.x, this.pos.y + 1, SPAI_POST.z)) this.reset(); }
 
   /** Di nuovo in piedi al suo posto. */
   reset() {
+    this.lost = false; this.aside.set(0, 0);
     if (this.ragdoll) { this.ragdoll.remove(); this.ragdoll = null; }
     this.pos.set(SPAI_POST.x, this.height(SPAI_POST.x, SPAI_POST.z), SPAI_POST.z); this.yaw = SPAI_POST.yaw; this.phase = 'fermo'; this.speed = this.stuck = this.clock = 0; this.shove.set(0, 0); this.capsule.setEnabled(true);
     this.body.setTranslation({ x: this.pos.x, y: this.pos.y + 0.88, z: this.pos.z }, true); this.body.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y + 0.88, z: this.pos.z }); for (const p of this.posts) p.pos.copy(this.pos); this.stand();

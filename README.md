@@ -131,6 +131,7 @@ npm run dev
 | `node tools/cabin.mjs shots` | Screenshot dall'abitacolo e da fuori, su Via Luini, Viale Balli e Via Stazione (serve Playwright) |
 | `node tools/fisica.mjs` | Misura contatto delle ruote, assetto, frenata, cordoli e stabilità della telecamera (serve Playwright) |
 | `node tools/urti.mjs` | Circa 145 urti contro facciate, arredo, auto, traffico e autobus: cerca compenetrazioni, voli e ribaltamenti (serve Playwright) |
+| `node tools/spai.mjs` | Investe la persona del Centro professionale a otto velocità e controlla che si rialzi; poi verifica che nessun altro passante abbia un corpo fisico (serve Playwright) |
 | `node tools/autobus.mjs 700` | Segue l'autobus nei due versi fra traffico e passanti: fermate, blocchi, contatti (serve Playwright) |
 | `node tools/memoria.mjs` | Cerca perdite di memoria fra partite, giri e auto in sosta (serve Playwright) |
 | `node tools/vita.mjs shots` | Fa vivere la città per 40 secondi in cinque luoghi, controlla passanti e animali, li fotografa (serve Playwright) |
