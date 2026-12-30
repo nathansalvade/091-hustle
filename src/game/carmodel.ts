@@ -76,7 +76,7 @@ export class CarModel {
   readonly cabin = new THREE.Group();
   readonly dials = new THREE.Vector3();
   /** Ammaccature: punto e raggio, e di quanto rientra la lamiera. */
-  readonly dents = { at: { value: Array.from({ length: DENTS }, () => new THREE.Vector4()) }, push: { value: Array.from({ length: DENTS }, () => new THREE.Vector3()) } };
+  readonly dents = { at: { value: Array.from({ length: DENTS }, () => new THREE.Vector4(0, 0, 0, 0)) }, push: { value: Array.from({ length: DENTS }, () => new THREE.Vector3()) } };
   private readonly lamps = { value: new THREE.Vector2(0.12, 0.12) };
   private readonly wheels: { hub: THREE.Group; roll: THREE.Group; veil: THREE.Object3D }[] = [];
   private readonly wheel = new THREE.Group();
