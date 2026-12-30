@@ -1,6 +1,6 @@
 # 091-HUSTLE
 
-Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. In città si incontrano passanti, ciclisti, animali e un traffico leggero, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
+Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. In città si incontrano passanti, ciclisti, animali, un traffico leggero e l'autobus della linea 1, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
 
 ![Piazza Grande, con passanti e cani](docs/img/piazza.jpg)
 ![Locarno dall'alto](docs/img/alto.jpg)
@@ -62,6 +62,10 @@ Vicino alla partenza aspettano una berlina, una supercar e un SUV; le altre auto
 
 Ogni tipo di auto ha motore, cambio, frenata, sterzo e sospensioni propri: l'utilitaria e il furgone sono lenti, la supercar frena in poco spazio, il SUV si piega in curva. Il traffico segue i sensi unici, dà la precedenza a chi attraversa e suona se resta bloccato.
 
+Un solo autobus percorre la linea 1: Piazza Stazione, Debarcadero, Locarno Centro, Piazza Castello e Atelier Remo Rossi, poi torna indietro. Si ferma, apre le porte, aspetta e riparte; frena per auto e persone, e suona se resta bloccato. Sulla mappa è il quadrato giallo con il numero 1. Non si guida e non ci si sale.
+
+Negli urti contano peso e velocità: la carrozzeria si ammacca, le auto in sosta e quelle del traffico vengono spinte via, e chi guida nel traffico manovra per tornare in corsia. Davanti al Centro professionale c'è una persona con la maglia arancione: è la sola che, se un'auto la colpisce, cade secondo la fisica; poi si rialza e torna al suo posto. Gli altri passanti si scansano.
+
 I passanti si scansano da soli, i gatti scappano e i piccioni si alzano in volo se ti avvicini. Cigni, anatre e gabbiani stanno sul lago.
 
 Per derapare: in velocità sterza e tieni premuto il freno a mano per un attimo, poi rilascialo e resta sul gas. L'auto controsterza un po' da sola; lasciando il gas si raddrizza. Le gomme che strisciano lasciano le tracce nere sull'asfalto.
@@ -92,6 +96,7 @@ Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va an
 | Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
 | Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
 | Veicoli | – | Dieci modelli inventati: sei auto guidabili, autobus, moto, scooter e biciclette; targhe di fantasia; quali stalli sono occupati |
+| Autobus della linea 1 | Vie percorse, ordine e posizione delle fermate nei due versi, da OSM e dall'orario ufficiale | Tratto dentro la zona: a ovest la linea prosegue per Ascona e Losone, a est per Muralto, Minusio, Tenero e Gordola. Orari, soste, livrea e modello sono inventati; nessun marchio |
 | Traffico | Strade, sensi unici | Numero di auto, percorsi, precedenze, velocità |
 | Luce notturna | Posizione dei lampioni mappati in OSM | Lanterne a muro e su palo dove OSM non ne indica, intensità, ore di accensione delle finestre, posizione della luna |
 | Persone e animali | Vie, vialetti e strisce su cui si muovono i passanti; panchine e riva del lago | Aspetto, numero, percorsi e comportamento. Non ritraggono nessuno |
@@ -125,6 +130,8 @@ npm run dev
 | `node tools/shots.mjs shots` | Screenshot di controllo (serve Playwright) |
 | `node tools/cabin.mjs shots` | Screenshot dall'abitacolo e da fuori, su Via Luini, Viale Balli e Via Stazione (serve Playwright) |
 | `node tools/fisica.mjs` | Misura contatto delle ruote, assetto, frenata, cordoli e stabilità della telecamera (serve Playwright) |
+| `node tools/urti.mjs` | Circa 145 urti contro facciate, arredo, auto, traffico e autobus: cerca compenetrazioni, voli e ribaltamenti (serve Playwright) |
+| `node tools/autobus.mjs 700` | Segue l'autobus nei due versi fra traffico e passanti: fermate, blocchi, contatti (serve Playwright) |
 | `node tools/memoria.mjs` | Cerca perdite di memoria fra partite, giri e auto in sosta (serve Playwright) |
 | `node tools/vita.mjs shots` | Fa vivere la città per 40 secondi in cinque luoghi, controlla passanti e animali, li fotografa (serve Playwright) |
 | `node tools/stress.mjs 1 2` | Comandi casuali ripetibili (seme, minuti simulati) a frequenze di fotogramma diverse, con controlli a ogni passo (serve Playwright) |
@@ -151,6 +158,17 @@ Se un download non riesce, lo script si ferma e indica il file esatto da scarica
 
 I modelli (circa 45 MB) sono in `public/data/vivi`, anch'essi in Git LFS. Li producono gli script Python di `tools/modelli`: requisiti, fonti e comandi sono in [tools/modelli/README.md](tools/modelli/README.md).
 
+### Rigenerare la linea 1
+
+`tools/linea1/scarica.py` legge da OpenStreetMap il tracciato e le fermate; `tools/linea1/posa.mjs` lo adatta all'ingombro di un autobus di 12 metri nel gioco e scrive `src/game/linea1.json`.
+
+```bash
+python tools/linea1/scarica.py
+```
+```bash
+npm run build && node tools/linea1/posa.mjs
+```
+
 ### Aggiungere zone della città
 
 In `tools/pipeline/config.json` allarga `area` (a multipli di 250 m), aggiungi i chilometri quadrati necessari in `sources` e allarga `osmBbox`. Il gioco legge l'elenco dei tasselli da `world.json`. La Madonna del Sasso è circa 100 m a nord dell'area attuale: oggi si vede sullo sfondo.
@@ -164,7 +182,7 @@ Con Claude Code basta scrivere **«Pubblica la versione»** (con il numero, se s
 ## Dati e licenze
 
 - © swisstopo: swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D ([condizioni](https://www.swisstopo.admin.ch/it/condizioni-generali-dutilizzo-ogd))
-- © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`) restano sotto ODbL.
+- © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`, `src/game/linea1.json`, `tools/linea1/tracciato.json`) restano sotto ODbL.
 - Persone: corpi, volti, capelli e parte degli abiti da [MakeHuman](https://files.makehumancommunity.org/) e dalla sua comunità, CC0 1.0 (autori in `public/licenze/MakeHuman-CC0.txt`). Veicoli e animali sono modelli originali
 - Three.js (MIT), Rapier (Apache 2.0), Electron ed electron-updater (MIT)
 - Caratteri del menu: Bodoni Moda e Jost, SIL Open Font License 1.1 (testi in `public/licenze`)

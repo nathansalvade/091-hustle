@@ -28,7 +28,7 @@ const ride = async (line) => {
         for (const w of g.crowd.walkers) { const x = w.pos.x - b.x, z = w.pos.z - b.z; if (Math.abs(x * fx + z * fz) < 5.6 && Math.abs(x * -fz + z * fx) < 1) o.urti.push(['persona', Math.round(b.x), Math.round(b.z)]); }
       }
     }
-    const n = {}; for (const [k, x, z] of o.urti) { const m = `${k} a ${x},${z}`; n[m] = (n[m] ?? 0) + 1; } o.urti = n; o.stretti = g.traffic.narrow.length; o.corsie = Math.round(g.traffic.length); let boxes = 0; g.scene.traverse((k) => { if (k.name === 'autobus') boxes++; }); o.autobus = boxes; o.fermi = g.standing.list.autobus.length; o.metri = Math.round(o.metri); o.calcolo = cost.map(Math.round); return o;
+    const n = {}; for (const [k, x, z] of o.urti) { const m = `${k} a ${x},${z}`; n[m] = (n[m] ?? 0) + 1; } o.urti = n; o.stretti = g.traffic.narrow.length; o.corsie = Math.round(g.traffic.length); let boxes = 0; g.scene.traverse((k) => { if (k.name === 'autobus') boxes++; }); o.autobus = boxes; o.metri = Math.round(o.metri); o.calcolo = cost.map(Math.round); return o;
   }, [line, total]);
   await page.close(); return [line ? 'verso Gordola' : 'verso Losone', out, errors];
 };

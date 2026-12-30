@@ -169,7 +169,7 @@ export class Bus implements Mover {
     // l'anta esce di qualche centimetro, poi scorre lungo la fiancata
     LEAVES.forEach(([z0, z1, k], i) => { const out = smooth(0, 0.25, this.door) * 0.09, run = smooth(0.15, 1, this.door) * (z1 - z0 - 0.02) * k; for (const o of this.leaves[i]) o.position.set(out, 0, run); });
     const lit = this.time * 1.45 % 1 < 0.52; this.amber.forEach((o, i) => { o.visible = lit && (this.blink === 2 || this.blink === (i % 2 ? 1 : -1)); });
-    this.lamps.value.set(night > 0.15 ? 5 : 1.6, this.brake ? 4 : night > 0.15 ? 1.3 : 0.12); this.strip.color.setScalar(0.5 + night * 1.1); this.saloon.emissive.setRGB(1, 0.93, 0.8).multiplyScalar(night * 0.55); this.beam.visible = night > 0.15; (this.beam.material as THREE.MeshBasicMaterial).opacity = night * 0.42;
+    this.lamps.value.set(night > 0.15 ? 5 : 1.6, this.brake ? 4 : night > 0.15 ? 1.3 : 0.12); this.strip.color.setScalar(0.5 + night * 1.1); this.saloon.emissive.setRGB(1, 0.93, 0.8).multiplyScalar(night * 2.4); this.beam.visible = night > 0.15; (this.beam.material as THREE.MeshBasicMaterial).opacity = night * 0.42;
   }
   /** Quanto lavora il motore, da 0 a 1, per il suono. */
   get effort() { return clamp(this.acc > 0.05 ? 0.35 + this.acc * 0.6 : 0.08, 0, 1); }
