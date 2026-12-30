@@ -18,6 +18,7 @@ export interface Ears {
   /** Quanta gente c'e' vicino, da 0 a 1. */ people: number;
   /** Quanto verde c'e' attorno, da 0 a 1: di notte ci cantano i grilli. */ green: number;
   /** Auto di passaggio piu' vicina: distanza, velocita' e lato (-1 sinistra, 1 destra). */ passing: { d: number; v: number; side: number } | null;
+  /** L'autobus: distanza, velocita', sforzo del motore e lato. */ bus?: { d: number; v: number; load: number; side: number } | null;
 }
 
 /** Rintocchi per un'ora del giorno: da 1 a 12, come un campanile. */
@@ -35,6 +36,7 @@ export class Sound {
   private engine!: { o: OscillatorNode; o2: OscillatorNode; body: GainNode; f: BiquadFilterNode; g: GainNode; grit: GainNode; beat: GainNode };
   private lake!: GainNode; private skid!: GainNode; private horn!: GainNode; private wind!: GainNode; private tyre!: GainNode; private murmur!: GainNode; private crickets!: GainNode;
   private pass!: { g: GainNode; f: BiquadFilterNode; p: StereoPannerNode };
+  private coach!: { o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode; roll: GainNode; p: StereoPannerNode };
   private bird = 3; private gull = 5;
   private volume = 0.7; private around = 1;
 
@@ -73,6 +75,8 @@ export class Sound {
     this.engine = { o, o2, body, f, g, grit, beat };
     // auto di passaggio: rotolamento che cresce, passa di lato e si allontana
     const p = c.createStereoPanner(), via = loop('lowpass', 500, 0.4, p); p.connect(a); this.pass = { g: via.g, f: via.f, p };
+    // autobus: diesel lento e cupo, con il rotolamento delle ruote grandi
+    { const o = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner(), k = c.createGain(), roll = loop('lowpass', 330, 0.4, p).g; o.type = 'sawtooth'; o2.type = 'triangle'; f.type = 'lowpass'; f.frequency.value = 260; f.Q.value = 0.8; g.gain.value = 0; k.gain.value = 0.7; o.connect(f); o2.connect(k).connect(f); f.connect(g).connect(p).connect(a); o.start(); o2.start(); this.coach = { o, o2, f, g, roll, p }; }
     const h = this.horn = c.createGain(); h.gain.value = 0; h.connect(m);
     for (const q of [392, 494]) { const s = c.createOscillator(); s.type = 'square'; s.frequency.value = q; const k = c.createGain(); k.gain.value = 0.06; s.connect(k).connect(h); s.start(); }
   }
@@ -114,7 +118,23 @@ export class Sound {
   /** Clacson di un'altra auto, a `d` metri. */
   beep(d: number) { if (this.ctx) for (const f of [415, 523]) this.note(f, 0, 0.05 / (1 + d / 12), 0.42, this.city, 'square', 0.015); }
   door() { this.burst(160, 1.5, 1.4, 0.2); this.burst(900, 1.2, 0.2, 0.06, 0.02); }
-  crash(v: number) { this.burst(240, 0.7, Math.min(2.5, v * 0.5), 0.35); if (v > 2) this.burst(2600, 0.8, Math.min(0.6, v * 0.08), 0.22, 0.01); }
+  /** Urto a `d` metri; `v`: cambio di velocita' in m/s. Piano e' un tonfo di plastica, forte piega la lamiera, molto forte rompe i vetri. */
+  crash(v: number, d = 0) {
+    const far = 1 / (1 + d / 9), p = 0.88 + Math.random() * 0.24, now = this.ctx?.currentTime ?? 0; if (far < 0.05 || (now - this.struck < 0.09 && v < this.blow)) return; this.struck = now; this.blow = v;
+    this.burst(150 * p, 0.8, Math.min(2.4, 0.35 + v * 0.28) * far, 0.16 + Math.min(0.25, v * 0.025));
+    if (v > 2.2) { this.burst(620 * p, 2.2, Math.min(1.3, v * 0.14) * far, 0.3, 0.012); this.burst(1750 * p, 3.2, Math.min(0.5, v * 0.05) * far, 0.22, 0.03); }
+    if (v > 6.5) for (let i = 0; i < 9; i++) this.burst(4200 + Math.random() * 3600, 6, (0.06 + Math.random() * 0.14) * far, 0.05 + Math.random() * 0.09, 0.05 + i * 0.035 + Math.random() * 0.03);
+  }
+  private struck = -1; private blow = 0;
+  /** Corpo che batte a terra o contro qualcosa: sordo, senza metallo. */
+  thud(v: number, d: number) { const far = 1 / (1 + d / 8); if (far < 0.06) return; const k = Math.min(1, v / 7) * far; this.burst(85, 1.1, 1.5 * k, 0.17); this.burst(340, 0.8, 0.35 * k, 0.09, 0.008); }
+  /** Aria compressa dell'autobus: porte che si aprono, si chiudono (con l'avviso) e freno di stazionamento. */
+  air(kind: 'apre' | 'chiude' | 'freno', d: number) {
+    const k = 1 / (1 + (d / 9) ** 2); if (k < 0.02) return;
+    if (kind === 'freno') { this.burst(3400, 0.5, 0.2 * k, 0.55, 0.1, this.city); return; }
+    this.burst(2500, 0.6, 0.17 * k, 0.7, 0, this.city); this.burst(210, 1.6, 0.55 * k, 0.16, kind === 'apre' ? 1.25 : 1.35, this.city);
+    if (kind === 'chiude' && this.ctx) for (let i = 0; i < 3; i++) this.note(1180, i * 0.24, 0.028 * k, 0.15, this.city, 'triangle');
+  }
   /** Stormo che si alza in volo: battiti rapidi che si allontanano. */
   wings(d: number) { const k = Math.min(1, 6 / Math.max(3, d)); for (let i = 0; i < 16; i++) this.burst(800 + Math.random() * 700, 0.8, 0.16 * k * (1 - i / 18), 0.05, i * 0.052 + Math.random() * 0.02, this.city); }
 
@@ -154,6 +174,8 @@ export class Sound {
     set(this.murmur.gain, 0.1 * s.people * quiet, 0.8); set(this.crickets.gain, 0.012 * s.green * Math.max(0, s.night * 1.6 - 0.6) * quiet, 0.8);
     const p = s.passing, near = p ? 1 / (1 + (p.d / 7) ** 2) : 0;
     set(this.pass.g.gain, p ? 0.55 * near * Math.min(1, p.v / 9) * quiet : 0, 0.12); if (p) { set(this.pass.f.frequency, 260 + p.v * 45 + near * 500, 0.12); set(this.pass.p.pan, p.side * 0.8, 0.12); }
+    const b = s.bus, m = this.coach, bn = b ? 1 / (1 + (b.d / 8) ** 2) : 0;
+    if (b && b.d < 90) { const hz = 27 + (b.v * 7.5 % 24) + b.load * 9; set(m.o.frequency, hz, 0.18); set(m.o2.frequency, hz * 2.01, 0.18); set(m.f.frequency, 170 + 330 * b.load + b.v * 12, 0.15); set(m.g.gain, 0.34 * bn * (0.4 + 0.6 * b.load) * quiet, 0.12); set(m.roll.gain, 0.5 * bn * Math.min(1, b.v / 9) * quiet, 0.12); set(m.p.pan, b.side * 0.8, 0.12); } else { set(m.g.gain, 0); set(m.roll.gain, 0); }
     this.bird -= dt; this.gull -= dt;
     if (this.bird < 0) { this.bird = 1.5 + Math.random() * 7; if (s.night < 0.4 && !c) this.tweet(); }
     if (this.gull < 0) { this.gull = 6 + Math.random() * 14; const near = Math.exp(-s.shore / 90); if (s.night < 0.5 && !c && near > 0.12) this.cry(near); }

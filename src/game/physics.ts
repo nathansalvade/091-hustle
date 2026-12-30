@@ -44,6 +44,9 @@ export class Physics {
   /** Un corpo mobile che la telecamera attraversa: un'auto di passaggio non la fa sobbalzare. */
   pass(c: RAPIER.Collider) { this.thin.add(c.handle); }
 
+  /** Dimentica collider tolti dal mondo: i loro numeri si riusano. */
+  forget(handles: Iterable<number>) { for (const h of handles) this.thin.delete(h); }
+
   box(x: number, y: number, z: number, hx: number, hy: number, hz: number, yaw = 0) {
     return this.add(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }));
   }
@@ -82,9 +85,9 @@ export class Physics {
     return 0; // il punto di partenza tocca gia' una parete
   }
 
-  /** Vero se una capsula in piedi ci sta senza toccare nulla. */
-  free(x: number, y: number, z: number, skip?: RAPIER.RigidBody) {
+  /** Vero se una capsula in piedi ci sta senza toccare nulla, a parte `skip` e `omit`. */
+  free(x: number, y: number, z: number, skip?: RAPIER.RigidBody, omit?: ReadonlySet<number>) {
     const shape = new RAPIER.Capsule(0.5, 0.3);
-    return !this.world.intersectionWithShape({ x, y: y + 0.95, z }, { x: 0, y: 0, z: 0, w: 1 }, shape, undefined, undefined, undefined, skip);
+    return !this.world.intersectionWithShape({ x, y: y + 0.95, z }, { x: 0, y: 0, z: 0, w: 1 }, shape, undefined, undefined, undefined, skip, omit && ((c) => !omit.has(c.handle)));
   }
 }

@@ -23,6 +23,8 @@ export class Car {
   readonly group: THREE.Group;
   readonly body: RAPIER.RigidBody;
   readonly spec: CarSpec;
+  readonly type: CarType;
+  /** Colore della carrozzeria. */ readonly tint: number;
   readonly model: CarModel;
   readonly traces: Trace[];
   speed = 0; // m/s, positiva in avanti
@@ -32,6 +34,7 @@ export class Car {
   skid = 0;
   /** Angolo fra dove guarda l'auto e dove va, in radianti. */
   drift = 0;
+  /** Forza dell'urto appena avvenuto: cambio di velocita' in m/s, 0 se non c'e' stato. */
   impact = 0;
   readonly box: Gearbox;
   private vehicle?: RAPIER.DynamicRayCastVehicleController;
@@ -43,18 +46,23 @@ export class Car {
   private readonly p0 = new THREE.Vector3(); private readonly p1 = new THREE.Vector3();
   private readonly q0 = new THREE.Quaternion(); private readonly q1 = new THREE.Quaternion();
   private still = 0;
+  /** Velocita' e rotazione appena prima del passo della fisica: dal confronto si capisce quanto e' forte un urto. */
+  private readonly v0 = new THREE.Vector3(); private readonly w0 = new THREE.Vector3();
+  private readonly shell: RAPIER.Collider[] = [];
+  private quiet = 0; private last = 0; private shaken = 0;
 
-  constructor(private readonly ph: Physics, x: number, y: number, z: number, yaw: number, slope: THREE.Vector3, i: number, type: CarType = 'berlina') {
+  constructor(private readonly ph: Physics, x: number, y: number, z: number, yaw: number, slope: THREE.Vector3, i: number, type: CarType = 'berlina', model?: CarModel) {
+    this.type = type; this.tint = CARS[type].colors[i % CARS[type].colors.length];
     const s = this.spec = CARS[type], h = s.half, c = s.cabin;
-    this.model = new CarModel(type, i); this.group = this.model.group;
+    this.model = model ?? new CarModel(type, i); this.group = this.model.group;
     this.wheels = [[-s.track, s.front], [s.track, s.front], [-s.track, s.rear], [s.track, s.rear]];
     this.hard = s.radius + SAG - RIDE; this.box = new Gearbox(s.vmax, s.gears);
     this.traces = this.wheels.map(() => ({ on: false, p: new THREE.Vector3(), n: new THREE.Vector3(0, 1, 0), skid: 0, half: s.tyre / 2 }));
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), slope).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
     this.body = ph.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + RIDE, z).setRotation(q).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.8));
     const add = (d: RAPIER.ColliderDesc, mass: number) => ph.world.createCollider(d.setMass(s.mass * mass).setFriction(0.25).setRestitution(0.1), this.body);
-    add(RAPIER.ColliderDesc.roundCuboid(h.x - 0.1, (h.y1 - h.y0) / 2 - 0.1, h.z - 0.1, 0.1).setTranslation(0, (h.y0 + h.y1) / 2 - RIDE, 0), 0.3);
-    add(RAPIER.ColliderDesc.cuboid(c.x, c.y, c.z).setTranslation(0, h.y1 + c.y - RIDE, c.at), 0.03);
+    this.shell.push(add(RAPIER.ColliderDesc.roundCuboid(h.x - 0.1, (h.y1 - h.y0) / 2 - 0.1, h.z - 0.1, 0.1).setTranslation(0, (h.y0 + h.y1) / 2 - RIDE, 0), 0.3));
+    this.shell.push(add(RAPIER.ColliderDesc.cuboid(c.x, c.y, c.z).setTranslation(0, h.y1 + c.y - RIDE, c.at), 0.03));
     // zavorra bassa: baricentro sotto l'abitacolo, l'auto non si ribalta alla prima curva
     add(RAPIER.ColliderDesc.cuboid(0.7, 0.06, 1.5).setTranslation(0, -0.22, 0).setSensor(true), 0.67);
     this.sync(); this.sync(); this.render(1, false, false);
@@ -91,9 +99,8 @@ export class Car {
   step(a: Actions | null, dt: number) {
     const v = this.vehicle, s = this.spec;
     if (!v) return;
-    const q = this.body.rotation() as THREE.Quaternion, f = new THREE.Vector3(0, 0, -1).applyQuaternion(q), side = new THREE.Vector3(1, 0, 0).applyQuaternion(q), lv = new THREE.Vector3().copy(this.body.linvel() as THREE.Vector3), before = this.speed;
+    const q = this.body.rotation() as THREE.Quaternion, f = new THREE.Vector3(0, 0, -1).applyQuaternion(q), side = new THREE.Vector3(1, 0, 0).applyQuaternion(q), lv = new THREE.Vector3().copy(this.body.linvel() as THREE.Vector3);
     this.speed = lv.dot(f);
-    this.impact = Math.max(0, Math.abs(before) - Math.abs(this.speed) - 0.9);
     const lateral = lv.dot(side), pace = Math.hypot(this.speed, lateral);
     this.drift = this.speed > 2 ? Math.atan2(lateral, this.speed) : 0;
     let drive = 0, brake = 0; // m/s²
@@ -129,7 +136,38 @@ export class Car {
     this.body.applyImpulse({ x: f.x * dv, y: f.y * dv, z: f.z * dv }, true);
     // senza guidatore torna un corpo fisso appena e' ferma
     this.still = lv.length() < 0.06 ? this.still + dt : 0;
+    this.v0.copy(this.body.linvel() as THREE.Vector3); this.w0.copy(this.body.angvel() as THREE.Vector3);
     if (!a && this.still > 0.6) this.stop();
+  }
+
+  /**
+   * Da chiamare dopo il passo della fisica. Un urto e' un cambio di velocita' che gomme e gravita' non spiegano: qui si misura,
+   * lascia l'ammaccatura e si toglie la spinta verso l'alto che gli spigoli delle maglie danno a torto.
+   */
+  feel(dt: number) {
+    this.impact = 0; if (!this.vehicle) return;
+    const v = this.body.linvel(), w = this.body.angvel(), dx = v.x - this.v0.x, dz = v.z - this.v0.z, hit = Math.hypot(dx, dz); this.quiet -= dt; this.shaken -= dt;
+    if (hit > 0.9) {
+      this.shaken = 0.35;
+      if (this.quiet <= 0 || hit > this.last * 1.4) { this.impact = hit; this.quiet = 0.16; this.last = hit; }
+      if (hit > 2.2) this.crumple(dx / hit, dz / hit, hit);
+    }
+    if (this.shaken <= 0) return;
+    // un'auto pesa piu' di una tonnellata: contro un muro si ferma, scarta o gira, non decolla e non rotola
+    const up = Math.max(this.v0.y, 0) + 0.25 + Math.min(1.1, hit * 0.09), n = new THREE.Vector3(0, 1, 0).applyQuaternion(this.body.rotation() as THREE.Quaternion);
+    if (v.y > up) this.body.setLinvel({ x: v.x, y: up, z: v.z }, true);
+    const yaw = clamp(w.y, -4.2, 4.2), tip = Math.hypot(w.x, w.z), most = n.y > 0.75 ? 1.7 : 4, k = tip > most ? most / tip : 1;
+    if (k < 1 || yaw !== w.y) this.body.setAngvel({ x: w.x * k, y: yaw, z: w.z * k }, true);
+  }
+
+  /** Ammacca la lamiera nel punto toccato; `x`, `z`: verso della spinta ricevuta. */
+  private crumple(x: number, z: number, hit: number) {
+    const q = (this.body.rotation() as THREE.Quaternion), inv = new THREE.Quaternion(q.x, q.y, q.z, q.w).invert(), t = this.body.translation(), dir = new THREE.Vector3(x, 0, z).applyQuaternion(inv), h = this.spec.half;
+    let most = 0; const at = new THREE.Vector3(), p = new THREE.Vector3();
+    for (const c of this.shell) this.ph.world.contactPairsWith(c, (o) => this.ph.world.contactPair(c, o, (m) => { for (let i = 0; i < m.numSolverContacts(); i++) { const f = m.contactImpulse(i), s = m.solverContactPoint(i); if (s && f > most) { most = f; at.copy(s as THREE.Vector3); } } }));
+    // il punto vero se la fisica lo conosce ancora, altrimenti il bordo dell'auto da cui arriva la spinta
+    if (most > 0) p.copy(at).sub(t as THREE.Vector3).applyQuaternion(inv); else { const k = Math.min(h.x / Math.max(0.01, Math.abs(dir.x)), h.z / Math.max(0.01, Math.abs(dir.z))); p.set(-dir.x * k, 0, -dir.z * k); }
+    this.model.dent(p.set(clamp(p.x, -h.x, h.x), clamp(p.y + RIDE, h.y0 + 0.1, h.y1), clamp(p.z, -h.z, h.z)), dir, Math.min(0.2, (hit - 1.6) * 0.017));
   }
 
   /** Aderenza, slittamento e rotazione di ogni ruota. Restituisce la quota di ruote a terra. */
@@ -170,10 +208,10 @@ export class Car {
     this.body.setBodyType(RAPIER.RigidBodyType.Fixed, true);
   }
 
-  /** Toglie l'auto dal mondo. */
-  remove() {
+  /** Toglie l'auto dal mondo. `keep`: resta il modello, che serve ancora a chi l'ha prestato. */
+  remove(keep = false) {
     if (this.vehicle) this.ph.world.removeVehicleController(this.vehicle);
-    this.vehicle = undefined; this.ph.world.removeRigidBody(this.body); this.group.removeFromParent(); this.model.dispose();
+    this.vehicle = undefined; this.ph.world.removeRigidBody(this.body); if (!keep) { this.group.removeFromParent(); this.model.dispose(); }
   }
 
   /** Rimette l'auto sulle ruote. */

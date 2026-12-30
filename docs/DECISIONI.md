@@ -59,7 +59,6 @@
 | Rete pedonale ricavata dalla mappa all'avvio, tratti provati alla prima percorrenza | Vie e vialetti più i marciapiedi rialzati; le strade trafficate si attraversano solo vicino alle strisce. Provare tutti i tratti all'avvio costerebbe secondi |
 | Passanti senza corpo fisico | Si scansano da auto, giocatore e altri passanti con regole di distanza: decine di capsule cinematiche costerebbero di più e potrebbero incastrare chi gioca |
 | Persone e animali compaiono solo fuori vista, entro 105 m | Bastano 14–40 figure per una città che sembra abitata |
-| Autobus fermi solo su carreggiate di almeno 9 m | Sulle vie da 6 m chiudevano il passaggio: il bot restava bloccato in Via Luini |
 | Dalla 0.2.4 il gioco si chiama 091-HUSTLE (prima Locarno 3D). Restano `ch.locarno3d.gioco`, `locarno3d` come nome del pacchetto e la cartella dati `Locarno 3D` | Richiesta di chi possiede il progetto. Gli identificativi interni non si vedono: cambiarli creerebbe una seconda installazione su Windows e farebbe perdere le impostazioni |
 | Traffico leggero (al massimo 5, 8 o 10 auto secondo la qualità), al posto della scelta precedente di non averne | Le strade vuote erano il vuoto più evidente. `traffic.ts` ricava le corsie dalla mappa con i sensi unici, toglie i vicoli ciechi e fa comparire e sparire le auto solo fuori vista. Regole di distanza, nessun corpo dinamico |
 | Traffico, folla e finestre accese secondo l'ora | Di notte la città si svuota e si spegne a poco a poco |
@@ -72,6 +71,15 @@
 | Orologio della torre regolato sull'ora del gioco, campane alle ore | L'ora si legge nel mondo, senza interfaccia |
 | Auto vicine: ombra dal modello medio; quelle in sosta si disegnano solo se inquadrate | Hanno oltre 100.000 triangoli e si disegnavano due volte, anche alle spalle: in un parcheggio pieno la scena scende da 5,2 a 3,1 milioni di triangoli |
 | `mapNewSoftBodies` di Rapier disattivato | A ogni passo rileggeva circa 17.000 collider per corpi molli che qui non esistono: circa 4 ms di CPU per fotogramma sulla macchina di prova. Da ricontrollare se si aggiorna Rapier |
+| Un solo autobus, sulla linea 1 vera (`bus.ts`, `route.ts`, `linea1.json`); tolti i tre autobus fermi alle fermate | Richiesta di chi possiede il progetto. Tracciato e fermate da OSM (relazioni 3136622 e 17909194), confrontati con l'orario ufficiale. La linea esce dalla zona in Via alla Morettina e in Via Ballerini: lì l'autobus aspetta e riappare nel verso opposto quando nessuno guarda |
+| Percorso dell'autobus calcolato prima, metro per metro, con l'asse posteriore che insegue quello anteriore | Un veicolo di 12 m guidato a regole si incastrerebbe negli angoli della Città Vecchia. Così le posizioni sono provate una volta contro muri e arredo; durante la corsa restano da guardare solo veicoli e persone |
+| Corpo dell'autobus cinematico | Chi lo urta riceve la spinta giusta, lui non esce dal percorso. In cambio non si sposta: si ferma, oscilla e riparte |
+| Le auto del traffico non percorrono in senso contrario i tratti che l'autobus riempie (sette tratti di corsia) | In Via alla Morettina ci sono 4 m a doppio senso: si sarebbero bloccati di fronte |
+| Fisica del corpo solo per `npc-spai`, davanti al Centro professionale | Richiesta di chi possiede il progetto. Tredici corpi e dodici giunture, creati al momento dell'urto e tolti quando si rialza: in piedi costa una capsula. Gli altri passanti restano senza corpo fisico |
+| Smorzamento crescente e sonno del corpo a terra | I limiti delle giunture sferiche tremavano e in un caso su quattro la persona non si rialzava più |
+| Auto in sosta e del traffico diventano corpi dinamici un attimo prima dell'urto | Prima erano muri. Chi guida nel traffico poi manovra fino alla corsia (`helm`); oltre dieci auto spostate, le più lontane tornano fra quelle in sosta |
+| Dopo un urto spinta verso l'alto e rotazione hanno un tetto | Gli spigoli delle maglie degli edifici lanciavano le auto in aria |
+| Ammaccature nello shader, sei per auto | La carrozzeria rientra nel punto toccato senza copiare le maglie, che hanno oltre 100.000 triangoli e sono in comune |
 
 ## Controllo dell'allineamento
 

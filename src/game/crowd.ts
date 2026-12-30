@@ -39,6 +39,8 @@ export class Crowd {
   readonly group = new THREE.Group();
   readonly walkers: Walker[] = [];
   limit = 0;
+  /** Persone che non fanno parte della folla: ci si gira attorno. */
+  posts: readonly { pos: THREE.Vector3; speed: number }[] = [];
   private readonly looks: Look[] = []; private readonly spare: Walker[] = [];
   private readonly r = random(4021); private frame = 0; private last = '';
   private readonly frustum = new THREE.Frustum(); private readonly m = new THREE.Matrix4(); private readonly ball = new THREE.Sphere(new THREE.Vector3(), 1.3);
@@ -149,7 +151,7 @@ export class Crowd {
       else {
         let k = w.pace * (cross ? 1.12 : 1);
         // non si cammina addosso a chi precede; chi gioca si aggira
-        for (const o of this.walkers) if (o !== w) { const ox = o.pos.x - w.pos.x, oz = o.pos.z - w.pos.z, q = Math.hypot(ox, oz); if (q < 1.3 && ox * tx + oz * tz > 0) { k = Math.min(k, Math.max(0.35, o.speed * 0.9)); const s = (ox * -tz + oz * tx) > 0 ? -1 : 1; vx += -tz / d * s * 0.45; vz += tx / d * s * 0.45; } }
+        for (const o of [...this.walkers, ...this.posts]) if (o !== w) { const ox = o.pos.x - w.pos.x, oz = o.pos.z - w.pos.z, q = Math.hypot(ox, oz); if (q < 1.3 && ox * tx + oz * tz > 0) { k = Math.min(k, Math.max(0.35, o.speed * 0.9)); const s = (ox * -tz + oz * tx) > 0 ? -1 : 1; vx += -tz / d * s * 0.45; vz += tx / d * s * 0.45; } }
         vx += tx / d * k; vz += tz / d * k;
         if (d < 0.55 || gone > l + 0.4) {
           const n = this.next(w.to, w.from), back = n === w.from; w.from = w.to; w.to = n;
