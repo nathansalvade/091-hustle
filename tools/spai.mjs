@@ -22,9 +22,19 @@ const out = await page.evaluate(async () => {
   o.dopo = count();
   // la stessa auto contro i passanti: si scansano, nessuno diventa un corpo snodato
   let tries = 0, dolls = 0, joints = 0, near = 9; for (let i = 0; i < 25; i++) { const w = g.crowd.walkers.filter((w) => !w.seat)[i % 8]; if (!w) { run(0.5); continue; } const a = i, x = w.pos.x + Math.sin(a) * 6, z = w.pos.z + Math.cos(a) * 6; if (!ph.free(x, g.height(x, z) + 0.1, z)) { run(0.2); continue; } c.start(); c.upright(x, g.height(x, z), z, a); c.body.setLinvel({ x: -Math.sin(a) * 12, y: 0, z: -Math.cos(a) * 12 }, true); tries++; for (let k = 0; k < 10; k++) { run(0.1); near = Math.min(near, w.pos.distanceTo(c.position)); if (!spai.ragdoll) { const n = count(); dolls = Math.max(dolls, n.snodati); joints = Math.max(joints, n.giunture); } } }
+  // messa di proposito davanti all'autobus e alle auto del traffico: chi investe si ferma, lei si rialza
+  const { bus } = g; o.mezzi = []; c.start(); c.upright(p.x + 8, g.height(p.x + 8, p.z + 8), p.z + 8, 0);
+  const hit = (what, m, front) => {
+    const x = m.position.x - Math.sin(m.yaw) * front, z = m.position.z - Math.cos(m.yaw) * front, y = g.height(x, z), r = { mezzo: what, v: +m.speed.toFixed(1), cade: false, giuntura: 0 }; spai.reset(); spai.pos.set(x, y, z); spai.body.setTranslation({ x, y: y + 0.88, z }, true); spai.body.setNextKinematicTranslation({ x, y: y + 0.88, z }); spai.phase = 'torna'; for (const q of spai.posts) q.pos.copy(spai.pos);
+    let t = 0; for (; t < 45 && !(r.cade && !spai.down) && (r.cade || t < 6); t += 1 / 60) { g.advance(1 / 60 - 1e-9, 1 / 60); g.drawBy(1 / 60); if (spai.ragdoll) { r.cade = true; r.giuntura = Math.max(r.giuntura, +spai.ragdoll.gap().toFixed(2)); } }
+    r.inPiedi = +t.toFixed(1); r.fase = spai.phase; o.mezzi.push(r); spai.reset();
+  };
+  g.player.place(bus.position.x + 15, g.height(bus.position.x + 15, bus.position.z) + 0.2, bus.position.z + 8);
+  for (const d of [6.4, 7.2]) { for (let i = 0; i < 900 && bus.speed < 6; i++) run(0.1); hit('autobus', bus, d); }
+  g.player.place(-190, g.height(-190, -28) + 0.1, -28); for (let k = 0; k < 4; k++) { let u; for (let i = 0; i < 600 && !(u = traffic.live.find((q) => q.speed > 5)); i++) run(0.1); if (u) hit('traffico', u, 2.8 + k * 0.3); }
   o.passanti = { prove: tries, 'corpi snodati': dolls, giunture: joints, 'distanza minima dal centro auto': +near.toFixed(2) }; o.traffico = traffic.live.length; return o;
 });
-console.log('prima', JSON.stringify(out.prima)); for (const r of out.urti) console.log('  ', JSON.stringify(r)); console.log('dopo', JSON.stringify(out.dopo)); console.log('altri passanti', JSON.stringify(out.passanti));
-const bad = out.urti.filter((r) => !r.cade || r.giuntura > 0.25 || r.sotto < -0.25 || r.fase !== 'fermo' || r.posto > 0.3).length + errors.length + +(out.dopo.giunture > 0 || out.dopo.snodati > 0 || out.passanti['corpi snodati'] > 0 || out.passanti.giunture > 0);
+console.log('prima', JSON.stringify(out.prima)); for (const r of out.urti) console.log('  ', JSON.stringify(r)); for (const r of out.mezzi) console.log('  ', JSON.stringify(r)); console.log('dopo', JSON.stringify(out.dopo)); console.log('altri passanti', JSON.stringify(out.passanti));
+const bad = out.urti.filter((r) => !r.cade || r.giuntura > 0.25 || r.sotto < -0.25 || r.fase !== 'fermo' || r.posto > 0.3).length + out.mezzi.filter((r) => !r.cade || r.fase === 'cade' || r.giuntura > 0.25).length + +(out.mezzi.length < 4) + errors.length + +(out.dopo.giunture > 0 || out.dopo.snodati > 0 || out.passanti['corpi snodati'] > 0 || out.passanti.giunture > 0);
 if (out.urti.some((r) => r.testa > 3.6)) console.log('vola troppo in alto'); if (errors.length) console.log('ERRORI', errors); console.log(bad ? `PROBLEMI: ${bad}` : 'OK'); await browser.close(); await server.close();
 process.exit(bad ? 1 : 0);

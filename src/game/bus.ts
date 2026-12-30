@@ -22,12 +22,29 @@ const LIVERY = 0x1d5fae;
 /** Porte a destra: da dove a dove, e verso in cui scorre l'anta. */
 const LEAVES = [[-5.36, -4.77, 1], [-0.99, -0.38, -1], [-0.38, 0.23, 1]] as const;
 
+/** Assi delle ruote. */
+const AXLES = [-3.15, 2.85];
+
+/** Il modello e' simmetrico e ha le porte anche a sinistra: sotto i finestrini le copre un pannello con la stessa livrea. */
+function flank() {
+  const pos: number[] = [], col: number[] = [], mat: number[] = [], idx: number[] = [], COLS = 8, BLUE = [1, 1, 1, 1], SKY = [0.12, 0.34, 0.6, 1], IVORY = [0.9, 0.89, 0.86, 1];
+  // dove passa la riga chiara: in piano fino a meta', poi sale verso la coda
+  const line = (z: number) => 1.02 + Math.max(0, z + 2) * 0.024;
+  for (const [z0, z1] of [[-5.37, -4.74], [-1.02, 0.26]]) for (const [a, b, c] of [[null, 0, BLUE], [0, 0.02, IVORY], [0.02, 0.07, SKY], [0.07, null, IVORY]] as const) for (let r = 0, base = pos.length / 3, rows = 6; r <= rows; r++) for (let k = 0; k <= COLS; k++) {
+    const z = z0 + (z1 - z0) * k / COLS, lo = a === null ? 0.44 : line(z) + a, hi = b === null ? 1.43 : line(z) + b, y = lo + (hi - lo) * r / rows, w = y < 0.85 ? 1.255 - (0.85 - y) * 0.078 : 1.255 + Math.min(1, (y - 0.85) / 0.45) * 0.005;
+    pos.push(-(w - Math.max(0, -4.6 - z) * 0.057 + 0.012), y, z); col.push(...c); mat.push(1, 0.3, 0, c === BLUE ? 1 / 12.75 : 0); if (r < rows && k < COLS) { const p = base + r * (COLS + 1) + k, q = p + COLS + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }
+  }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setAttribute('_col', new THREE.Float32BufferAttribute(col, 4)); o.setAttribute('_mat', new THREE.Float32BufferAttribute(mat, 4)); o.setIndex(idx); o.computeVertexNormals(); return o;
+}
+
 /** Separa le ante delle porte e l'interno dal resto: stessi vertici, indici diversi. */
 function carve(g: THREE.BufferGeometry) {
   const idx = g.index!, p = g.getAttribute('position'), rest: number[] = [], inner: number[] = [], doors: number[][] = LEAVES.map(() => []);
   for (let i = 0; i < idx.count; i += 3) {
     const t = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)], x = (p.getX(t[0]) + p.getX(t[1]) + p.getX(t[2])) / 3, y = (p.getY(t[0]) + p.getY(t[1]) + p.getY(t[2])) / 3, z = (p.getZ(t[0]) + p.getZ(t[1]) + p.getZ(t[2])) / 3;
-    const k = x > 1.08 && y > 0.49 && y < 2.52 ? LEAVES.findIndex(([a, b]) => z > a && z < b) : -1; (k >= 0 ? doors[k] : Math.abs(x) < 1.17 && y > 0.48 && y < 2.86 && z > -5.35 && z < 5.55 ? inner : rest).push(...t);
+    const k = x > 1.08 && y > 0.49 && y < 2.52 ? LEAVES.findIndex(([a, b]) => z > a && z < b) : -1; const arch = Math.abs(x) > 0.7 && AXLES.some((a) => Math.abs(Math.hypot(y - 0.48, z - a) - 0.57) < 0.07); // il bordo dei passaruota sta fuori: non si illumina
+    if (Math.abs(x) > 0.7 && Math.abs(x) < 1.17 && y > 0.6 && AXLES.some((a) => Math.hypot(y - 0.48, z - a) < 0.545)) continue; // i sedili spuntavano nel vano delle ruote
+    (k >= 0 ? doors[k] : !arch && Math.abs(x) < 1.17 && y > 0.48 && y < 2.86 && z > -5.35 && z < 5.55 ? inner : rest).push(...t);
   }
   const make = (l: number[]) => { const o = new THREE.BufferGeometry(); for (const n of Object.keys(g.attributes)) o.setAttribute(n, g.getAttribute(n)); o.setIndex(l); o.boundingSphere = g.boundingSphere; o.boundingBox = g.boundingBox; return o; };
   return { rest: make(rest), inner: make(inner), doors: doors.map(make) };
@@ -147,6 +164,7 @@ export class Bus implements Mover {
     const k: Kit = await kit('autobus'), paint = coachwork({ paint: new THREE.Color(LIVERY), lamps: this.lamps }), glass = coachwork({ glass: true, lamps: this.lamps }), lod = new THREE.LOD(), near = new THREE.Group(), shell = this.cabin;
     const add = (to: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, cast = false) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; to.add(o); return o; };
     near.add(shell); const solid = carve(k.corpo), panes = carve(k.vetri); add(shell, panes.inner, glass).renderOrder = 2; add(shell, solid.rest, paint); add(shell, solid.inner, this.saloon); add(shell, panes.rest, glass).renderOrder = 2; add(near, k.medio, GHOST, true).receiveShadow = false;
+    add(shell, flank(), paint);
     LEAVES.forEach((_, i) => { this.leaves[i].push(add(shell, solid.doors[i], paint), add(shell, panes.doors[i], glass)); this.leaves[i][1].renderOrder = 2; });
     for (const z of k.data.assi) for (const side of [-1, 1]) { const hub = new THREE.Group(), flip = new THREE.Group(), roll = new THREE.Group(); hub.position.set(side * k.data.carreggiata, k.data.raggio, z); flip.rotation.y = side < 0 ? Math.PI : 0; flip.add(roll); hub.add(flip); near.add(hub); add(roll, k.ruota, paint, true); this.wheels.push({ hub, roll, front: z < 0 }); }
     if (k.volante && k.data.volante) { this.wheel = add(shell, k.volante, paint); this.wheel.position.set(...k.data.volante); this.wheel.rotation.order = 'XZY'; this.wheel.rotation.x = -0.9; }
