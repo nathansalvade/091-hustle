@@ -1,4 +1,5 @@
 // Screenshot di verifica: node tools/shots.mjs <cartella> [nome...]
+// un nome puo' anche essere una vista libera in LV95: nome=est,nord,alto:est,nord,alto[:ora]
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { preview } from 'vite';
@@ -39,6 +40,7 @@ const VIEWS = {
   }).map(([k, [e, a, h]]) => [k, { e: [e[0] - 2705000, e[2], 1114000 - e[1]], a: [a[0] - 2705000, a[2], 1114000 - a[1]], h, lv: true }])),
   duomo: { e: [-240, 1.7, 20], a: [-262, 6, -30], h: 14 }, lago: { e: [330, 25, 60], a: [200, 5, -250], h: 9 },
 };
+const free = (n) => { const [e, a, h = '11'] = n.split('=')[1].split(':'), p = (s) => { const [x, y, z] = s.split(',').map(Number); return [x - 2705000, z, 1114000 - y]; }; return { e: p(e), a: p(a), h: +h, lv: true }; };
 const [dir = 'shots', ...names] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const server = await preview({ preview: { port: 0, open: false }, logLevel: 'error' });
@@ -61,8 +63,8 @@ for (const n of names.length ? names : Object.keys(VIEWS)) {
     const t = performance.now();
     g.draw();
     return { ms: Math.round(performance.now() - t), calls: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles };
-  }, VIEWS[n]);
-  await page.screenshot({ path: `${dir}/${n}.png` });
+  }, VIEWS[n] ?? free(n));
+  await page.screenshot({ path: `${dir}/${n.split('=')[0]}.png` });
   console.log(n, JSON.stringify(info));
 }
 await browser.close();

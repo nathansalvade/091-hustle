@@ -297,7 +297,7 @@ if __name__ == "__main__":
     what = sys.argv[1:] or ["tasselli", "paesaggio", "indice"]
     (DEST / "t").mkdir(parents=True, exist_ok=True)
     (DEST / "p").mkdir(parents=True, exist_ok=True)
-    state = RAW / "opere" / "indice.pkl"
+    state = RAW / "indice.pkl"
     done = pickle.load(open(state, "rb")) if state.exists() else {}
     if "tasselli" in what:
         for f in (DEST / "t").glob("*.pak"):

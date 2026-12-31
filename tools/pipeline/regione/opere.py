@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import shapely
 from scipy import ndimage as ndi
+from scipy.linalg import solveh_banded
 from scipy.spatial import cKDTree
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
@@ -32,6 +33,19 @@ TLM_W = {8: 9, 20: 8, 21: 5, 9: 6.6, 10: 5.2, 11: 3.5}
 ASPHALT, PAINT = (84, 84, 86, 0), (226, 226, 220, 255)
 CONCRETE, STEEL, WOOD = (176, 173, 166, TRIM), (128, 134, 138, 255), (122, 98, 72, TRIM)
 GNEISS = (150, 146, 138, STONE)
+
+
+def ironed(z, ref):
+    """Profilo di una strada senza le buche del rilievo: smussa su circa 25 m, e i punti lontani da swissTLM3D contano poco."""
+    off = ndi.median_filter(z - ref, 81, mode="nearest")
+    guide = ref + off
+    w = 1 / (1 + ((z - guide) / 0.35) ** 2) + 0.004
+    n, k = len(z), 260.0
+    b = np.zeros((3, n))
+    b[2] = w + 0.03 + k * np.r_[1, 5, np.full(n - 4, 6), 5, 1]
+    b[1, 1:] = k * np.r_[-2, np.full(n - 3, -4), -2]
+    b[0, 2:] = k
+    return solveh_banded(b, w * z + 0.03 * guide)
 
 
 def dice(key):
@@ -63,12 +77,16 @@ class Opere:
             if w["g"].get("bridge", "no") == "no" and w["g"].get("tunnel", "no") == "no":
                 for p in (w["p"], w["p"][::-1]):
                     self.ends[tuple(np.round(p[0], 2))].append(p)
+        tubes = [w for w in self.ways if w["g"].get("tunnel", "no") not in ("no", "culvert", "building_passage")]
+        self.tube_ends = {tuple(np.round(q, 2)) for w in tubes for q in (w["p"][0], w["p"][-1])}
         self.z3 = {}
         for name, layer, codes in (("ponte", "TLM_STRASSE", (200,)), ("ferro", "TLM_EISENBAHN", (200,)), ("tubo", "TLM_STRASSE", (700, 1000, 1100)), ("tubof", "TLM_EISENBAHN", (1000, 1100, 700))):
             q = [shapely.get_coordinates(shapely.segmentize(g, 2.0), include_z=True) for g, r in self.tlm[layer] if r["KUNSTBAUTE"] in codes]
             q = np.concatenate(q) if q else np.zeros((1, 3))
             self.z3[name] = (cKDTree(q[:, :2]), q[:, 2])
         car = [(g, TLM_W[int(r["OBJEKTART"])]) for g, r in self.tlm["TLM_STRASSE"] if int(r["OBJEKTART"]) in TLM_W]
+        g3 = np.concatenate([shapely.get_coordinates(shapely.segmentize(g, 2.0), include_z=True) for g, r in self.tlm["TLM_STRASSE"] if int(r["OBJEKTART"]) in TLM_W])
+        self.road3 = cKDTree(g3[:, :2]), g3[:, 2]
         self.wide = shapely.STRtree([g for g, _ in car]), [w for _, w in car]
         self.car_lines = [w for w in self.ways if w["k"] in CARS and w["g"].get("bridge", "no") == "no" and w["g"].get("tunnel", "no") == "no"]
         self.car_tree = shapely.STRtree([w["l"] for w in self.car_lines])
@@ -119,10 +137,76 @@ class Opere:
                 w = max((w for w in v if w["l"].intersects(l)), key=lambda w: w["l"].intersection(l).length)
                 yield k, w, l
 
+    def on_road(self, pts, more=0.0):
+        """Quali punti stanno su una carreggiata in superficie."""
+        out = np.zeros(len(pts), bool)
+        q = shapely.points(pts)
+        for i, j in zip(*self.car_tree.query(q, predicate="dwithin", distance=5 + more)):
+            if not out[i]:
+                w = self.car_lines[j]
+                out[i] = w["l"].distance(q[i]) < self.width(w["l"], w["k"], w["g"]) / 2 + more
+        return out
+
+    def deck_end(self, q):
+        """Quota dell'impalcato che finisce in un punto, o None."""
+        for d in self.decks:
+            if d["k"] in CARS:
+                for i in (0, -1):
+                    if np.hypot(*(d["p"][i, :2] - q)) < 2.5:
+                        return float(d["p"][i, 2])
+        return None
+
     def ground3(self, p, half):
         """Quota al centro e ai due bordi lungo una linea."""
         n, _ = frame(p)
         return np.stack([self.su.z(*(p + n * o).T) for o in (0, -half, half)])
+
+    # --- letto delle strade ---
+    def letto(self):
+        """Dove il rilievo ha un vuoto sotto la strada (tombini, sottopassi e ponticelli non segnati), il piano stradale lo riempie; dove una scarpata lo invade, la taglia."""
+        tree, tz = self.road3
+        rank = ["track", "service", "living_street", "unclassified", "residential", "tertiary_link", "tertiary", "secondary_link", "secondary", "primary_link", "primary", "trunk_link", "trunk"]
+        by = defaultdict(list)
+        for w in self.car_lines:
+            by[(rank.index(w["k"]) if w["k"] in rank else 0, w["g"].get("name") or w["g"].get("ref") or w["id"], w["g"].get("oneway"))].append(w)
+        tot = 0
+        for (_, *_), ws in sorted(by.items(), key=lambda v: v[0][0]):
+            m = shapely.line_merge(shapely.union_all([w["l"] for w in ws]))
+            half = max(self.width(w["l"], w["k"], w["g"]) for w in ws) / 2 + 0.9
+            for l in getattr(m, "geoms", [m]):
+                if l.length < 8:
+                    continue
+                p, _ = resample(np.array(l.coords)[:, :2], 1.0)
+                z = self.su.z(*p.T)
+                known = np.flatnonzero(~np.isnan(z))
+                if len(known) < 8:
+                    continue
+                p, z = p[known[0]:known[-1] + 1], z[known[0]:known[-1] + 1]
+                z = np.interp(np.arange(len(z)), np.flatnonzero(~np.isnan(z)), z[~np.isnan(z)])
+                d, k = tree.query(p)
+                ref = np.where(d < 5, tz[k], np.nan)
+                ok = ~np.isnan(ref)
+                close = ndi.grey_closing(np.pad(z, 30, mode="edge"), 41)[30:-30]
+                ref = np.interp(np.arange(len(z)), np.flatnonzero(ok), ref[ok]) if ok.mean() > 0.8 else close
+                new = ironed(z, ref)
+                # ai capi la via incontra le altre: si resta sul rilievo, salvo che sia proprio li' il vuoto
+                end = np.clip(np.minimum(np.arange(len(z)), np.arange(len(z))[::-1]) / 6, 0, 1)
+                new = np.where(np.abs(new - z) < 0.6, z + (new - z) * end, new)
+                need = ndi.gaussian_filter1d(ndi.maximum_filter1d(np.clip((np.abs(new - z) - 0.12) / 0.25, 0, 1), 7), 1.5)
+                lab, n = ndi.label(need > 0.02)
+                for sl in ndi.find_objects(lab):
+                    sl = slice(max(0, sl[0].start - 1), sl[0].stop + 1)
+                    q, zn, kk = p[sl], new[sl], need[sl]
+                    t2, reach = cKDTree(q), half + float(np.abs(new - z)[sl].max()) / 1.8 + 1
+                    def f(E, N, a):
+                        dist, i = t2.query(np.column_stack([E.ravel(), N.ravel()]))
+                        dist, i = dist.reshape(E.shape), i.reshape(E.shape)
+                        over = np.maximum(dist - half, 0)
+                        flat = np.where(over > 0, np.clip(a, zn[i] - over * 1.8, zn[i] + over * 1.8), zn[i])
+                        return a + (flat - a) * kk[i] * (dist < reach)
+                    self.su.patch((*q.min(0) - reach, *q.max(0) + reach), f)
+                    tot += len(q)
+        print("letto stradale corretto per", tot, "m", flush=True)
 
     # --- ponti ---
     def ponte(self, kind, way, line):
@@ -134,6 +218,8 @@ class Opere:
             return
         reach = 14 if car or rail else 5
         L0 = len(p)
+        # dove il ponte finisce dentro una galleria il terreno li' accanto e' il monte: si ferma al filo e tiene la quota di swissTLM3D
+        in_a, in_b = (car and tuple(np.round(p[i], 2)) in self.tube_ends for i in (0, -1))
         p = self.extend(p, reach)
         p = self.extend(p[::-1], reach)[::-1]
         G = self.ground3(p, w / 2 * 0.8)
@@ -149,10 +235,10 @@ class Opere:
                 if ok[i]:
                     return i
             return order[min(len(order) - 1, 3)]
-        i0, i1 = bank(range(reach, -1, -1)), bank(range(reach + L0 - 1, len(p)))
+        i0, i1 = reach if in_a else bank(range(reach, -1, -1)), reach + L0 - 1 if in_b else bank(range(reach + L0 - 1, len(p)))
         p, G = p[i0:i1 + 1], G[:, i0:i1 + 1]
         s = np.arange(len(p), dtype=float)
-        za, zb = G[0, 0], G[0, -1]
+        za, zb = (float(self.road3[1][self.road3[0].query(p[i])[1]]) if hit else G[0, i] for i, hit in ((0, in_a), (-1, in_b)))
         base = za + (zb - za) * s / s[-1]
         tree, q = self.z3["ferro" if rail else "ponte"]
         d, k = tree.query(p)
@@ -177,6 +263,9 @@ class Opere:
             d, i = tree2.query(np.column_stack([E.ravel(), N.ravel()]))
             d, i = d.reshape(E.shape), i.reshape(E.shape)
             inside = (d < half + 0.6) & (i > 0) & (i < len(p) - 1)
+            if not car and not rail and inside.any():
+                # una passerella che passa sotto una strada non deve scavarla
+                inside[inside] = ~self.on_road(np.column_stack([E[inside], N[inside]]), 1.6)
             return np.where(inside, np.minimum(a, z[i] - 0.55), a)
         self.su.patch((*p.min(0) - half - 2, *p.max(0) + half + 2), under)
         G = np.nan_to_num(self.ground3(p, half), nan=float(np.nanmin(z)) - 3).min(0)
@@ -291,15 +380,35 @@ class Opere:
             a = t[in0] if not np.isnan(t[in0]) else b
         if np.isnan(b):
             b = t[in1] if not np.isnan(t[in1]) else a
+        decks = [self.deck_end(p[i]) for i in (in0, in1)] if kind in CARS else [None, None]
+        dr, kr = self.road3[0].query(p)
         z = np.interp(s, [in0 - 3, in1 + 4], [a, b])
-        if (~np.isnan(t[in0:in1 + 1])).mean() > 0.5:
-            m = ~np.isnan(t)
-            tt = np.interp(s, s[m], t[m])
-            fix = np.interp(s, [in0 - 3, in1 + 4], [a - tt[in0 - 3], b - tt[in1 + 4]])
-            if np.abs(fix).max() < 4:
-                z = ndi.gaussian_filter1d(tt + fix, 4, mode="nearest")
-        out = np.r_[:in0 - 3, in1 + 5:len(p)]
-        z[out] = np.where(np.isnan(G[out]), z[out], G[out])
+        if kind in CARS and (dr < 7).mean() > 0.8:
+            # quote di swissTLM3D lungo tutta la via, spostate di quanto il manto fuori dalla galleria se ne scosta
+            # dentro contano solo le vie in galleria: la strada vecchia che gira attorno al monte passa vicino, ma piu' in basso
+            inner = (s >= in0) & (s <= in1)
+            use = np.where(inner, d < 8, dr < 7)
+            t = np.interp(s, s[use], np.where(inner, q[k], self.road3[1][kr])[use])
+            def shift(sl, i, deck):
+                if deck is not None:
+                    return deck - t[i]
+                o = (G - t)[sl]
+                o = o[np.abs(o) < 2.5]
+                return float(np.median(o)) if len(o) else 0.0
+            z = t + np.interp(s, [in0 - 3, in1 + 4], [shift(slice(0, in0 - 1), in0, decks[0]), shift(slice(in1 + 2, len(p)), in1, decks[1])])
+            z = ndi.gaussian_filter1d(z, 4, mode="nearest")
+            for deck, i, sl in ((decks[0], in0, slice(0, in0)), (decks[1], in1, slice(in1 + 1, len(p)))):
+                if deck is None:
+                    z[sl] = np.where(np.abs(G[sl] - z[sl]) < 2.5, G[sl], z[sl])
+        else:
+            if (~np.isnan(t[in0:in1 + 1])).mean() > 0.5:
+                m = ~np.isnan(t)
+                tt = np.interp(s, s[m], t[m])
+                fix = np.interp(s, [in0 - 3, in1 + 4], [a - tt[in0 - 3], b - tt[in1 + 4]])
+                if np.abs(fix).max() < 4:
+                    z = ndi.gaussian_filter1d(tt + fix, 4, mode="nearest")
+            out = np.r_[:in0 - 3, in1 + 5:len(p)]
+            z[out] = np.where(np.isnan(G[out]), z[out], G[out])
         z = ndi.gaussian_filter1d(z, 1.5, mode="nearest")
         # l'imbocco sta dove il monte supera i due metri sopra la strada
         cover = np.nan_to_num(G, nan=1e4) - z
@@ -311,10 +420,19 @@ class Opere:
                     return i
             return order[-1]
         m0, m1 = mouth(range(in0 - 8, in0 + 14)) - 2, mouth(range(in1 + 8, in1 - 14, -1)) + 2
+        # accanto a un ponte la galleria comincia al filo dell'impalcato
+        m0, m1 = in0 if decks[0] is not None else m0, in1 if decks[1] is not None else m1
         if m1 - m0 < 5:
             return
         m0, m1 = max(1, m0), min(len(p) - 2, m1)
         p, z, G = p[m0:m1 + 1], z[m0:m1 + 1], G[m0:m1 + 1]
+        # il piano parte esattamente dal manto fuori, e raggiunge la sua quota in 25 m
+        for i, o, deck in ((0, -1, decks[0]), (-1, 1, decks[1])):
+            q = p[i] + (p[i] - p[1 if i == 0 else -2]) * np.arange(1, 4)[:, None]
+            g = np.nanmedian(self.su.z(*q.T)) if deck is None else np.nan
+            if not np.isnan(g) and abs(g - z[i]) < 2.5:
+                far = np.arange(len(p)) if i == 0 else np.arange(len(p))[::-1]
+                z = z + (g - z[i]) * np.clip(1 - far / min(25, len(p) - 1), 0, 1)
         full = len(p)
         if closed:
             p, z = p[:60], z[:60]
@@ -377,15 +495,15 @@ class Opere:
         E, N = np.meshgrid(np.arange(np.floor(lo[0]), np.ceil(hi[0])) + 0.5, np.arange(np.floor(lo[1]), np.ceil(hi[1])) + 0.5)
         E, N = E.ravel(), N.ravel()
         dist, k = tree2.query(np.column_stack([E, N]))
-        m = (dist < hw + 0.75) & (k > 0) & (k < len(p) - 1)
+        m = dist < hw + 0.75
         E, N, k = E[m], N[m], k[m]
         c = np.stack([self.su.z(E + a_, N + b_) for a_, b_ in ((-.49, -.49), (.49, -.49), (-.49, .49), (.49, .49))])
-        cut = ~np.isnan(c).any(0) & (c.max(0) > z[k] - 1.0) & (c.min(0) < z[k] + top + 0.5)
+        cut = ~np.isnan(c).any(0) & (c.max(0) > z[k] + np.where((k > 0) & (k < len(p) - 1), -1.0, 0.25)) & (c.min(0) < z[k] + top + 0.5)
         for e, n in zip(E[cut], N[cut]):
             t = int((e - OE) // TILE), int((n - ON) // TILE)
             if t not in self.su.fixed:
                 self.holes[t].add((int(e - OE - t[0] * TILE), int((t[1] + 1) * TILE - (n - ON))))
-        print("galleria", way["id"], way["g"].get("name"), full, "m, fori", int(cut.sum()), "chiusa" if closed else "", flush=True)
+        print("galleria", way["id"], way["g"].get("name"), full, "m, pendenza massima %.2f," % np.abs(np.gradient(z)).max(), "fori", int(cut.sum()), "chiusa" if closed else "", flush=True)
 
     def imbocco(self, p, z, i, sgn, ring, hw, top, stone):
         """Fronte dell'imbocco: un muro attorno al vano, con un cappello."""
@@ -477,6 +595,20 @@ class Opere:
         print("muri, m:", {k: round(v) for k, v in tot.items()})
 
     def muro(self, p, h, kind):
+        """Un muro, tolti i tratti che finirebbero su una carreggiata o davanti a una galleria."""
+        p, _ = resample(p, 1.5)
+        if len(p) < 2:
+            return
+        off = self.on_road(p, 0.3)
+        for d in self.tubes:
+            if np.hypot(*(d["p"][:, None, :2] - p[None]).transpose(2, 0, 1)).min() < d["hw"] + 1:
+                off |= cKDTree(d["p"][:, :2]).query(p)[0] < d["hw"] + 0.4
+        lab, _ = ndi.label(~off)
+        for sl in ndi.find_objects(lab):
+            if sl[0].stop - sl[0].start > 1:
+                self.tratto(p[sl[0]], h, kind)
+
+    def tratto(self, p, h, kind):
         n, d = frame(p)
         zs = np.stack([self.su.z(*(p + n * o).T) for o in (-0.9, 0, 0.9)])
         if np.isnan(zs).all(0).any():
@@ -611,6 +743,7 @@ class Opere:
 
     # --- tutto ---
     def run(self):
+        self.letto()
         diga(self)
         for k, w, l in self.chains(lambda w: w["g"].get("bridge", "no") != "no" and w["id"] not in REG["salti"]["osm"]):
             self.ponte(k, w, l)

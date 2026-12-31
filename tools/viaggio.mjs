@@ -1,5 +1,5 @@
 // Collaudo del territorio: un'auto guidata da un bot percorre la strada vera da Locarno a Sonogno, senza caricamenti ne' salti.
-// node tools/viaggio.mjs [tratto...]   tratti: 0..5 (tutti insieme se non indicati) | intero (un solo viaggio continuo)
+// node tools/viaggio.mjs [tratto...]   tratti: 0..5 (tutti insieme se non indicati), da-a (numeri delle tappe) | intero (un solo viaggio continuo)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { preview } from 'vite';
@@ -21,26 +21,27 @@ async function leg(name) {
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(`${server.resolvedUrls.local[0]}?manuale=1`);
   await page.waitForFunction(() => document.documentElement.dataset.pronto);
-  await page.evaluate(() => { localStorage.setItem('x', '1'); }); await page.click('#play');
-  const [a, b] = LEGS[name], r = await page.evaluate(async ({ stops }) => {
+  await page.click('#play');
+  const [a, b] = LEGS[name] ?? name.split('-').map(Number), r = await page.evaluate(async ({ stops }) => {
     const g = window.__gioco, V = g.THREE.Vector3, [city, land] = await Promise.all(['data/map.json', 'data/regione/mappa.json'].map(async (u) => (await fetch(u)).json()));
     g.input.lock = () => {};
     // rete stradale: citta' e valle si toccano dove i nodi coincidono
     const DRIVE = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street']), nodes = new Map();
-    const node = (x, z) => { const k = `${Math.round(x)}_${Math.round(z)}`; let n = nodes.get(k); if (!n) nodes.set(k, n = { x, z, e: [] }); return n; };
-    const link = (p, cost) => { for (let i = 1; i < p.length; i++) { const u = node(...p[i - 1]), v = node(...p[i]), l = Math.hypot(u.x - v.x, u.z - v.z) * cost; u.e.push([v, l]); v.e.push([u, l]); } };
-    for (const w of city.roads) if (!w.u && DRIVE.has(w.k.replace('_link', ''))) link(w.p, w.k === 'trunk' ? 9 : 1);
-    for (const [k, , , , , f] of land.vie) if (DRIVE.has(k)) { const p = []; for (let i = 0; i < f.length; i += 2) p.push([f[i] / 2, f[i + 1] / 2]); link(p, { trunk: 9, primary: 1, secondary: 1, tertiary: 1.05 }[k] ?? 1.4); }
+    let part = 0; const node = (x, z) => { const k = `${Math.round(x)}_${Math.round(z)}`; let n = nodes.get(k); if (!n) nodes.set(k, n = { x, z, e: [], part }); return n; };
+    const link = (p, cost, way, big) => { for (let i = 1; i < p.length; i++) { const u = node(...p[i - 1]), v = node(...p[i]), l = Math.hypot(u.x - v.x, u.z - v.z) * cost; if (big) u.big = v.big = true; if (way !== '-1') u.e.push([v, l]); if (way !== 'yes') v.e.push([u, l]); } };
+    for (const w of city.roads) if (!w.u && DRIVE.has(w.k.replace('_link', ''))) link(w.p, w.k === 'trunk' ? 9 : w.w < 5 || w.k === 'living_street' ? 4 : 1, w.o, true);
+    part = 1;
+    for (const [k, , , , , f] of land.vie) if (DRIVE.has(k)) { const p = []; for (let i = 0; i < f.length; i += 2) p.push([f[i] / 2, f[i + 1] / 2]); link(p, { trunk: 9, primary: 1, secondary: 1, tertiary: 1.05 }[k] ?? 1.4, '', ['primary', 'secondary', 'tertiary'].includes(k)); }
     const all = [...nodes.values()];
     // i capi delle vie tagliate al confine distano qualche metro: si uniscono
-    const loose = all.filter((n) => n.e.length === 1); for (const n of loose) for (const m of all) if (m !== n && Math.hypot(m.x - n.x, m.z - n.z) < 7) { n.e.push([m, 1]); m.e.push([n, 1]); }
-    const near = (x, z) => all.reduce((m, n) => (Math.hypot(n.x - x, n.z - z) < Math.hypot(m.x - x, m.z - z) ? n : m));
+    const loose = all.filter((n) => n.e.length === 1); for (const n of loose) for (const m of all) if (m.part !== n.part && Math.hypot(m.x - n.x, m.z - n.z) < 7) { n.e.push([m, 1]); m.e.push([n, 1]); }
+    const main = all.filter((n) => n.big), near = (x, z) => main.reduce((m, n) => (Math.hypot(n.x - x, n.z - z) < Math.hypot(m.x - x, m.z - z) ? n : m));
     const path = (s, t) => {
       const d = new Map([[s, 0]]), prev = new Map(), heap = [[0, s]], done = new Set();
       while (heap.length) { let k = 0; for (let i = 1; i < heap.length; i++) if (heap[i][0] < heap[k][0]) k = i; const [c, n] = heap.splice(k, 1)[0]; if (done.has(n)) continue; done.add(n); if (n === t) break; for (const [m, l] of n.e) if (c + l < (d.get(m) ?? 1e9)) { d.set(m, c + l); prev.set(m, n); heap.push([c + l, m]); } }
       if (!d.has(t)) return null; const o = [t]; while (o[0] !== s) o.unshift(prev.get(o[0])); return o;
     };
-    const at = stops.map(([n, e, y]) => [n, near(e - 2705000, 1114000 - y)]), route = [at[0][1]], marks = [], log = [];
+    const at = stops.map(([n, e, y]) => [n, near(e - 2705000, 1114000 - y)]), route = [at[0][1]], marks = [];
     for (let i = 1; i < at.length; i++) { const p = path(at[i - 1][1], at[i][1]); if (!p) return { ok: false, log: [`nessuna strada da ${at[i - 1][0]} a ${at[i][0]}`] }; route.push(...p.slice(1)); marks.push([at[i][0], route.length - 1]); }
     // punti ogni due metri
     const w = [], stop = new Map(); route.forEach((n, i) => { if (i) { const p = route[i - 1], k = Math.max(1, Math.ceil(Math.hypot(n.x - p.x, n.z - p.z) / 2)); for (let j = 1; j <= k; j++) w.push([p.x + ((n.x - p.x) * j) / k, p.z + ((n.z - p.z) * j) / k]); } else w.push([n.x, n.z]); for (const [m, q] of marks) if (q === i) stop.set(w.length - 1, m); });
@@ -60,7 +61,7 @@ async function leg(name) {
       press('KeyA', rev > 0 ? e < 0 : e > 0.04); press('KeyD', rev > 0 ? e > 0 : e < -0.04); press('KeyW', rev <= 0 && v < want); press('KeyS', rev > 0 || v > want + 1.5);
       const t0 = performance.now(); g.advance(0.05); g.region.update(g.car.position); const ms = performance.now() - t0; slowest = Math.max(slowest, ms); sum += ms; frames++;
       t += 0.05; rev -= 0.05; still += 0.05; vmax = Math.max(vmax, v);
-      const n = g.car.position; if (last) { const dy = Math.abs(n.y - last.y); jump = Math.max(jump, dy); } last = { y: n.y };
+      const n = g.car.position; if (last) { const dy = Math.abs(n.y - last.y); jump = Math.max(jump, dy); if (dy > 1.5) trouble.push(`salto da ${(last.x + 2705000).toFixed(0)}/${(1114000 - last.z).toFixed(0)} quota ${(last.y + 193).toFixed(1)} a ${(n.y + 193).toFixed(1)}`); } last = { x: n.x, y: n.y, z: n.z };
       const ground = g.region.floor(n.x, n.y, n.z, g.height(n.x, n.z)); low = Math.min(low, n.y - ground);
       if (still > 2.5) { if (Math.hypot(n.x - lx, n.z - lz) < 0.8) { stucks++; trouble.push(`bloccato a ${(n.x + 2705000).toFixed(0)}/${(1114000 - n.z).toFixed(0)}, quota ${(n.y + 193).toFixed(0)}`); rev = 1.8; } still = 0; lx = n.x; lz = n.z; }
       for (const [k, m] of stop) if (k <= i) { seen.push(`${m} a ${(t / 60).toFixed(1)} min, quota ${(n.y + 193).toFixed(0)} m`); stop.delete(k); }

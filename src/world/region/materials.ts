@@ -37,7 +37,7 @@ export function riverMaterial(d: Detail, time: { value: number }) {
         vec2 wave=mix(texture2D(uN,q0).xy+texture2D(uN,q0*2.7).xy,texture2D(uN,q1).xy+texture2D(uN,q1*2.7).xy,k)-1.;
         float far=smoothstep(40.,500.,length(vW-cameraPosition)), churn=mix(texture2D(uGrain,q0*1.7).r,texture2D(uGrain,q1*1.7).r,k)*.6+mix(texture2D(uGrain,q0*.6).a,texture2D(uGrain,q1*.6).a,k)*.55;
         float fast=smoothstep(.018,.10,vF.w), edge=1.-smoothstep(.03,.20,vF.x);
-        gFoam=smoothstep(.72,.95,churn*.75+fast*.62+edge*.10)*max(fast,.25*edge);
+        gFoam=smoothstep(.62,.95,churn*.75+fast*.28+edge*.08)*max(fast,.25*edge);
         float deep=smoothstep(.05,2.4,vF.x);
         diffuseColor=vec4(mix(mix(vec3(.10,.20,.15),vec3(.012,.085,.066),deep),vec3(.80,.86,.85),gFoam),max(mix(.30,.93,sqrt(deep)),gFoam*.92)*smoothstep(-.02,.06,vF.x));`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,.7,gFoam);')
