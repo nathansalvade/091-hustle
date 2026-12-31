@@ -36,14 +36,10 @@ def raster(recs, r=0.25):
     np.save(CACHE / "roofid.npy", ids)
 
 
-def main():
-    src = next(RAW.glob("swissbuildings3d*citygml.zip"))
+def records(src):
+    """Edifici di un foglio CityGML, uno alla volta."""
     z = zipfile.ZipFile(src)
-    out = []
-    pad = 120
-    empty = 0
-    far = []
-    for _, el in etree.iterparse(z.open(z.namelist()[0]), tag=f"{B}Building"):
+    for _, el in etree.iterparse(z.open(next(n for n in z.namelist() if n.endswith(".gml"))), tag=f"{B}Building"):
         rec = {"id": el.get(f"{G}id"), "attr": {}, "roof": [], "wall": [], "ground": []}
         for s in el.iter(*KIND):
             for pl in s.iter(f"{G}posList"):
@@ -54,6 +50,15 @@ def main():
         el.clear()
         while el.getparent() is not None and el.getparent().getprevious() is not None:
             del el.getparent().getparent()[0]
+        yield rec
+
+
+def main():
+    out = []
+    pad = 120
+    empty = 0
+    far = []
+    for rec in records(next(RAW.glob("swissbuildings3d*citygml.zip"))):
         tris = rec["roof"] + rec["wall"] + rec["ground"]
         if not tris:
             empty += 1

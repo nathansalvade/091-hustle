@@ -12,7 +12,7 @@ import shapely
 import shapely.ops
 
 import osm
-from common import AREA, CACHE
+from common import AREA, BLOCK, CACHE, CFG
 
 BOX = shapely.box(AREA["eMin"], AREA["nMin"], AREA["eMax"], AREA["nMax"])
 WIDTH = {"trunk": 8, "trunk_link": 5, "primary": 7, "secondary": 6.5, "tertiary": 6, "residential": 5.5, "unclassified": 5,
@@ -22,6 +22,13 @@ RANK = {"trunk": 6, "trunk_link": 5, "primary": 5, "secondary": 4, "tertiary": 3
 CARS = set(RANK)
 STONE = {"sett", "unhewn_cobblestone", "cobblestone", "paving_stones", "pebblestone", "stone"}
 TLM_WIDTH = {8: 10, 20: 8, 9: 6, 21: 5, 10: 4, 11: 3}
+if BLOCK:
+    # Nell'espansione le classi swissTLM3D prendono la larghezza media della loro fascia: una «strada da 4 m» va da 4,2 a 6,2 m.
+    WIDTH |= {"primary_link": 5, "secondary_link": 5, "tertiary_link": 5, "motorway": 8, "motorway_link": 5}
+    RANK |= {"primary_link": 4, "secondary_link": 3, "tertiary_link": 3, "motorway": 6, "motorway_link": 5}
+    CARS = set(RANK)
+    TLM_REGION = {**TLM_WIDTH, 9: 6.6, 10: 5.2, 11: 3.5}
+    CITY = shapely.box(CFG["area"]["eMin"], CFG["area"]["nMin"], CFG["area"]["eMax"], CFG["area"]["nMax"])
 WALK = 1.9  # larghezza dei marciapiedi quando OSM non la indica
 WHITE, YELLOW, BLUE, MANHOLE, PATCH, DRAIN = range(6)
 
@@ -39,6 +46,7 @@ def road_list():
     tlm = pickle.load(open(CACHE / "tlm.pkl", "rb"))["TLM_STRASSE"]
     lines = [g for g, r in tlm if r["OBJEKTART"] in TLM_WIDTH]
     widths = [TLM_WIDTH[r["OBJEKTART"]] for g, r in tlm if r["OBJEKTART"] in TLM_WIDTH]
+    tlm_kind = [r["OBJEKTART"] for g, r in tlm if r["OBJEKTART"] in TLM_WIDTH]
     tree = shapely.STRtree(lines)
     out = []
     for p, g in osm.load()[1]:
@@ -54,6 +62,8 @@ def road_list():
             k = tree.nearest(line.interpolate(0.5, normalized=True))
             if lines[k].distance(line.interpolate(0.5, normalized=True)) < 4:
                 w = widths[k]
+                if BLOCK and not line.intersects(CITY):  # le vie che entrano in citta' tengono la larghezza che hanno la'
+                    w = TLM_REGION[int(tlm_kind[k])]
             if g.get("oneway") == "yes" and h not in ("primary", "trunk"):
                 w = min(w, 4.5)
             if "lanes" in g:
@@ -69,7 +79,7 @@ def parts(g, area=0.0):
 
 
 def lines_of(g):
-    if g.is_empty:
+    if g is None or g.is_empty:
         return []
     if g.geom_type in ("LineString", "LinearRing"):
         return [g]
@@ -101,7 +111,8 @@ class Streets:
     def __init__(self, lake):
         pts, ways = osm.load()
         self.pts, self.ways = pts, ways
-        self.roads = [r for r in road_list() if not r["under"]]
+        # nell'espansione i ponti sono impalcati veri (regione/opere.py): sul terreno non si dipinge nulla
+        self.roads = [r for r in road_list() if not r["under"] and not (BLOCK and r["tags"].get("bridge", "no") != "no")]
         self.car = [r for r in self.roads if r["kind"] in CARS]
         self.bld = footprints()
         poly = lambda f: shapely.union_all([q for q in (osm.polygon(p) for p, g in ways if f(g)) if q is not None] or [shapely.Polygon()])
@@ -153,8 +164,12 @@ class Streets:
             for k in side:
                 if f"sidewalk:{k}" in g:
                     side[k] = g[f"sidewalk:{k}"] != "no"
-            if r["kind"] == "trunk":
+            if r["kind"] in ("trunk", "motorway"):
                 continue
+            if BLOCK and not any(k.startswith("sidewalk") for k in g):
+                # senza indicazioni di OSM: in paese due lati sulle vie principali e uno su quelle residenziali, in montagna nessuno
+                town = AREA["nMin"] < 1116000 and r["line"].centroid.distance(self.bld) < 25
+                side = {"left": town and RANK[r["kind"]] >= 3, "right": town and (RANK[r["kind"]] >= 3 or r["w"] >= 5)}
             for k, sign in (("left", 1), ("right", -1)):
                 if side[k]:
                     strips.append(r["line"].buffer(sign * (r["w"] / 2 + WALK), single_sided=True, quad_segs=5))
@@ -182,7 +197,7 @@ class Streets:
         p, zone = shapely.points(xy), shapely.box(*xy.min(0) - 3, *xy.max(0) + 3)
         side, stone = self.side.intersection(zone), self.stone.intersection(zone)
         low = [shapely.Point(p) for p, _ in self.crossings]
-        k = np.clip((shapely.distance(p, shapely.MultiPoint(low)) - self._half(p)) / 1.3, 0, 1)
+        k = np.clip((shapely.distance(p, shapely.MultiPoint(low)) - self._half(p)) / 1.3, 0, 1) if low else np.ones(len(p))
         if not side.is_empty:
             k = np.minimum(k, np.clip((shapely.distance(p, side) - 0.2) / 1.3, 0, 1))
         if not stone.is_empty:
@@ -264,17 +279,21 @@ class Streets:
         self._stalls()
         self._wear()
         self._speed()
+        if not self.quads:
+            return np.zeros((0, 4, 2)), np.zeros(0, np.uint8)
         keep = [(q, c) for q, c in self.quads if BOX.contains(shapely.Point(np.mean(q, 0)))]
         # niente vernice sotto le case o fuori dalle superfici carrabili
         ok = shapely.union_all([self.carriage, self.parking, self.stone]).buffer(0.4)
         shapely.prepare(ok)
         good = shapely.contains(ok, shapely.points([np.mean(q, 0) for q, _ in keep]))
         keep = [k for k, g in zip(keep, good) if g]
-        return np.array([q for q, _ in keep]), np.array([c for _, c in keep], np.uint8)
+        return np.array([q for q, _ in keep]).reshape(-1, 4, 2), np.array([c for _, c in keep], np.uint8)
 
     def _zebra(self):
         tree = shapely.STRtree([r["line"] for r in self.car])
         done, doubles = [], 0
+        if not self.car:
+            return
         for p, g in self.crossings:
             q = shapely.Point(p)
             r = self.car[tree.nearest(q)]
@@ -477,6 +496,8 @@ class Streets:
         cars = [r for r in self.car if RANK[r["kind"]] >= 2 and r["surface"] not in STONE]
         tree = shapely.STRtree([r["line"] for r in cars])
         self.bays = []
+        if not cars:
+            return
         for p, g in self.pts:
             if g.get("highway") != "bus_stop" or g.get("public_transport") == "stop_position" or not BOX.contains(shapely.Point(p)):
                 continue

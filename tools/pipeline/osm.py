@@ -1,15 +1,18 @@
 """Lettura dell'estratto OpenStreetMap in coordinate LV95."""
+import pickle
 import xml.etree.ElementTree as ET
 from functools import lru_cache
 
 import pyproj
 import shapely
 
-from common import RAW
+from common import BLOCK, CACHE, RAW
 
 
 @lru_cache(1)
 def load():
+    if BLOCK:
+        return pickle.load(open(CACHE / "osm.pkl", "rb"))
     t = pyproj.Transformer.from_crs(4326, 2056, always_xy=True)
     root = ET.parse(RAW / "osm.xml").getroot()
     nodes, pts = {}, []

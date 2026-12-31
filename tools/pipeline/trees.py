@@ -8,10 +8,20 @@ from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 
 import osm
-from common import AREA, CACHE, OE, OH, ON, OUT, Grid, game_ground
+from common import AREA, BLOCK, CACHE, OE, OH, ON, OUT, Grid, game_ground
 
 BROAD, CONIFER, CYPRESS, PALM, SHRUB, PLANE, EVERGREEN, BLOOM = range(8)
 EVER = ("Magnolia", "Cinnamomum", "Quercus ilex", "Laurus", "Olea", "Camellia", "Ilex", "Ligustrum")
+
+
+def mountain(pts, h, kind, z, dice):
+    """Sopra i 400 m niente specie da lungolago. Faggi, castagni e betulle in basso, poi sempre piu' abeti e larici: a macchie, con proporzioni verosimili."""
+    up = z > 400
+    kind[up & np.isin(kind, (PALM, EVERGREEN, PLANE))] = BROAD
+    patch = 0.5 + 0.25 * (np.sin(pts[:, 0] / 61 + 1.7 * np.sin(pts[:, 1] / 83)) + np.sin(pts[:, 1] / 47 + 1.3 * np.sin(pts[:, 0] / 71)))
+    share = np.interp(z, (400, 700, 950, 1300, 1700), (0.02, 0.10, 0.32, 0.62, 0.9)) * (0.35 + 1.3 * patch)
+    kind[up & (h > 6) & np.isin(kind, (BROAD, CYPRESS))] = BROAD
+    kind[up & (h > 6) & (kind == BROAD) & (dice < share)] = CONIFER
 
 
 def main():
@@ -29,7 +39,7 @@ def main():
         return top5[r, c]
 
     inside = lambda p: (p[:, 0] > AREA["eMin"]) & (p[:, 0] < AREA["eMax"]) & (p[:, 1] > AREA["nMin"]) & (p[:, 1] < AREA["nMax"])
-    tlm = np.array([(g.x, g.y) for g, _ in pickle.load(open(CACHE / "tlm.pkl", "rb"))["TLM_EINZELBAUM"]])
+    tlm = np.array([(g.x, g.y) for g, _ in pickle.load(open(CACHE / "tlm.pkl", "rb"))["TLM_EINZELBAUM"]]).reshape(-1, 2)
     tlm = tlm[inside(tlm)]
     tlm = tlm[h_at(*tlm.T) > 2.5]
     peak = (sm == ndi.maximum_filter(sm, 9)) & (sm > 2.5)
@@ -39,7 +49,7 @@ def main():
     hl = h_at(*lid.T)
     lid = lid[cKDTree(tlm).query(lid)[0] > np.clip(hl * 0.35, 2.5, 6)]
     ot = [(p, g) for p, g in osm.load()[0] if g.get("natural") == "tree"]
-    op = np.array([p for p, _ in ot])
+    op = np.array([p for p, _ in ot]).reshape(-1, 2)
     ok = inside(op)
     ot, op = [t for t, k in zip(ot, ok) if k], op[ok]
     base = np.concatenate([tlm, lid])
@@ -93,6 +103,8 @@ def main():
             kind[i] = PLANE
         elif any(e in name for e in EVER):
             kind[i] = EVERGREEN
+    if BLOCK:
+        mountain(pts, h, kind, ground(*pts.T), dice)
     lo = np.array([0.24, 0.17, 0.11, 0.2, 0.35, 0.26, 0.24, 0.35])[kind]
     rad = np.clip(np.minimum(rad, np.maximum(nn * 0.95, 1.0)), h * lo, h * 0.55)
     rad = np.where(kind == PALM, np.clip(rad, 1.3, 2.0), rad)

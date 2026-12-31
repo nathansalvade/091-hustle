@@ -13,7 +13,7 @@ import numpy as np
 import shapely
 
 import osm
-from common import AREA, CACHE, CFG, OE, OH, ON, OUT, TILE, Grid, dtm, mosaic, tiles, to_local
+from common import AREA, BLOCK, CACHE, CFG, OE, OH, ON, OUT, TILE, Grid, dtm, mosaic, tiles, to_local
 from glb import write
 
 # tinte viste nelle foto di riferimento di Piazza Grande e del centro
@@ -88,6 +88,7 @@ def ccw(pts, idx):
 def planes(rec, footprint, tops):
     """Raggruppa i triangoli dei muri in facciate piane: origine, direzione, normale esterna, poligono (u, z)."""
     groups = defaultdict(list)
+    ref = np.round(rec["wall"][0][0, :2]) if BLOCK and rec["wall"] else (OE, ON)  # lontano dall'origine le coordinate di facciata sarebbero troppo grandi
     for t in rec["wall"]:
         n = np.cross(t[1] - t[0], t[2] - t[0])
         l = np.linalg.norm(n)
@@ -97,14 +98,14 @@ def planes(rec, footprint, tops):
         if n[0] < -1e-6 or (abs(n[0]) <= 1e-6 and n[1] < 0):
             n = -n
         ang = np.arctan2(n[1], n[0])
-        off = n @ (t[:, :2].mean(0) - (OE, ON))
+        off = n @ (t[:, :2].mean(0) - ref)
         groups[(round(ang * 60), round(off * 5))].append((t, n))
     out = []
     for g in groups.values():
         n = g[0][1]
         d = np.array([-n[1], n[0]])
         o = g[0][0][0, :2]
-        o = o - d * ((o - (OE, ON)) @ d)
+        o = o - d * ((o - ref) @ d)
         polys = []
         for t, _ in g:
             q = shapely.Polygon(np.stack([(t[:, :2] - o) @ d, t[:, 2]], -1))
@@ -170,9 +171,18 @@ def emit_wall(mesh, pl, poly, color, base):
     mesh.add(pos, (*pl["n"], 0), color, np.column_stack([v[:, 0], v[:, 1] - base]), i)
 
 
+# case di sasso della valle: toni di gneiss, qualcuna intonacata a calce
+RUSTIC = [(150, 146, 138), (138, 134, 128), (162, 154, 142), (146, 138, 126), (156, 152, 146)]
+LIME = [(236, 232, 222), (228, 220, 204), (240, 236, 228), (222, 212, 194)]
+VALLEY = 1116600  # da qui a nord si costruiva in sasso
+
+
 def look(b, r):
     """Carattere della facciata: ogni casa ha proporzioni, infissi, cornici e balconi suoi."""
     p = lambda k: r.random() < k
+    if b["style"] == "rustico":
+        return {"kind": "casa", "step": r.uniform(2.5, 3.7), "w": r.uniform(0.6, 0.85), "h": r.uniform(0.75, 1.1), "fh": r.uniform(2.3, 2.6), "frame": int(r.choice([2, 2, 0])), "trim": int(r.choice([0, 0, 1])),
+                "blind": 0, "band": False, "plinth": False, "shutters": p(0.12), "balcony": p(0.22), "every": int(r.integers(2, 4)), "crown": False, "small": 0, "quoin": False, "tone": int(r.integers(4))}
     if b["style"] == "modern":
         kind = r.choice(["griglia", "francese", "loggia", "nastro", "uffici"], p=[0.30, 0.20, 0.27, 0.13, 0.10])
         return {"kind": kind, "step": {"griglia": r.uniform(3.0, 3.7), "francese": r.uniform(2.6, 3.1), "loggia": r.uniform(3.2, 3.8), "nastro": r.uniform(3.2, 3.9), "uffici": r.uniform(2.5, 3.0)}[kind],
@@ -199,10 +209,11 @@ class Scene:
         eat = ("restaurant", "cafe", "bar", "bank", "pharmacy", "fast_food", "ice_cream", "pub")
         near = [(shapely.Point(p), t.get("shop") or t["amenity"]) for p, t in pts if "shop" in t or t.get("amenity") in eat]
         near += [(shapely.Point(np.mean(p, 0)), t.get("shop") or t["amenity"]) for p, t in ways if "shop" in t or t.get("amenity") in eat]
+        near.append((shapely.Point(0, 0), None))  # nei blocchi di montagna puo' non esserci nessun negozio
         self.shops, self.trade = shapely.STRtree([p for p, _ in near]), [SIGNS.get(k) for _, k in near]
-        self.roads = shapely.STRtree([shapely.LineString(p) for p, t in ways if t.get("highway") and t.get("tunnel") != "yes"])
-        self.castle = next(osm.polygon(p) for p, t in ways if t.get("name") == "Castello Visconteo" and "building" in t).buffer(4)
-        self.guide = shapely.LineString(CFG["portici"])
+        self.roads = shapely.STRtree([shapely.LineString(p) for p, t in ways if t.get("highway") and t.get("tunnel") != "yes"] or [shapely.LineString([(0, 0), (1, 0)])])
+        self.castle = shapely.Polygon() if BLOCK else next(osm.polygon(p) for p, t in ways if t.get("name") == "Castello Visconteo" and "building" in t).buffer(4)
+        self.guide = None if BLOCK else shapely.LineString(CFG["portici"])
 
     def sign(self, p, r, reach=14):
         """Insegna del negozio OSM piu' vicino, altrimenti una generica."""
@@ -252,7 +263,12 @@ class Scene:
         if self.castle.contains(fp.centroid) or b["kind"] == "Mauer gross":
             b["style"], col, a = "castle", (150, 140, 126), STONE_A
         elif b["kind"] in ("Sakrales Gebaeude", "Kapelle"):
-            b["style"], col, a = "church", (226, 216, 198), PLASTER_A
+            b["style"], col, a = "church", (240, 237, 229) if BLOCK else (226, 216, 198), PLASTER_A
+        elif BLOCK and h > 14 and fp.area < 60:
+            b["style"], col, a = "tower", (236, 232, 222), PLASTER_A  # i campanili della valle sono intonacati
+        elif BLOCK and b["c"][1] > VALLEY and b["pitch"] < 0.985 and h < 11 and (not b["tile"] or fp.area < 70) and fp.area < 190:
+            b["style"] = "rustico"
+            col, a = (LIME[r.integers(len(LIME))], PLASTER_A) if r.random() < (0.12 if fp.area < 60 else 0.3) else (RUSTIC[r.integers(len(RUSTIC))], STONE_A)
         elif h > 14 and fp.area < 60:
             b["style"], col, a = "tower", (150, 142, 130), STONE_A
         elif b["pitch"] < 0.985 and h < 21:
@@ -267,6 +283,8 @@ class Scene:
 def arcades(sc, blds):
     """Sceglie le facciate lungo la guida dei portici e costruisce la striscia percorribile."""
     segs = []
+    if sc.guide is None:
+        return [], None
     for b in blds:
         if b["fp"].distance(sc.guide) > 9 or b["style"] not in ("trad", "modern") or b["fp"].area < 40:
             continue
@@ -450,7 +468,7 @@ def trims(b, mesh, pl, gf, dress, clear=-1e9):
 def rooftop(sc, b, mesh):
     """Comignoli sui tetti di coppi, vani tecnici sui tetti piani."""
     r, roof = b["rng"], np.array(b["rec"]["roof"])
-    if not len(roof) or b["style"] not in ("trad", "modern") or b["fp"].area < 60 or b["top"] - b["base"] < 5:
+    if not len(roof) or b["style"] not in ("trad", "modern", "rustico") or b["fp"].area < (32 if b["style"] == "rustico" else 60) or b["top"] - b["base"] < 5:
         return
     n = np.cross(roof[:, 1] - roof[:, 0], roof[:, 2] - roof[:, 0])
     l = np.linalg.norm(n, axis=1)
@@ -480,8 +498,9 @@ def rooftop(sc, b, mesh):
 
 def facades(sc, b, wins, mesh):
     r, st = b["rng"], b["style"]
-    if b["kind"] in ("Flugdach", "Offenes Gebaeude", "Mauer gross", "Treibhaus", "Im Bau") or b["fp"].area < 28 or b["top"] - b["base"] < 3.2:
+    if b["kind"] in ("Flugdach", "Offenes Gebaeude", "Mauer gross", "Treibhaus", "Im Bau") or b["fp"].area < (14 if st == "rustico" else 28) or b["top"] - b["base"] < 3.2:
         return
+    st = "trad" if st == "rustico" else st  # stesse aperture, con le misure piccole di `look`
     out, lk, wall = wins[b["tile_id"]], b["look"], b["col"][:3]
     shutter = int(r.integers(0, 6))
     seed = lambda: int(r.integers(0, 32)) * 8 + shutter
@@ -700,7 +719,9 @@ def main():
             key = np.round(np.column_stack([roof.reshape(-1, 3) * 100, np.repeat(n, 3, 0) * 50])).astype(np.int64)
             _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
             c = np.clip(b["rgb"], 0, 255)
-            col = (*c.astype(int), 255 if b["tile"] else 0)
+            # 128: piode, le lastre di gneiss dei tetti di valle
+            slab = b["style"] == "rustico" or BLOCK and b["style"] in ("church", "tower") and not b["tile"] and b["c"][1] > VALLEY
+            col = (*c.astype(int), 128 if slab else 255 if b["tile"] else 0)
             roofs[b["tile_id"]].add(roof.reshape(-1, 3)[first], np.repeat(n, 3, 0)[first], col, np.zeros((len(first), 2)), inv.reshape(-1))
     settle(blds, wins)
     if segs:

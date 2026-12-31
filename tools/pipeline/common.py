@@ -1,5 +1,6 @@
 """Funzioni condivise: configurazione, percorsi, mosaici raster, coordinate locali."""
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -15,14 +16,24 @@ CFG = json.loads((Path(__file__).parent / "config.json").read_text())
 AREA = CFG["area"]
 OE, ON, OH = CFG["origin"]["e"], CFG["origin"]["n"], CFG["origin"]["h"]
 TILE = CFG["tileSize"]
+# L'espansione passa dagli stessi moduli un chilometro alla volta: BLOCCO="e,n" sposta area, cache e uscita su quel blocco.
+BLOCK = tuple(map(int, os.environ["BLOCCO"].split(","))) if "BLOCCO" in os.environ else None
+if BLOCK:
+    AREA = {"eMin": BLOCK[0], "eMax": BLOCK[0] + 1000, "nMin": BLOCK[1], "nMax": BLOCK[1] + 1000}
+    CACHE = RAW / "blocchi" / f"{BLOCK[0] // 1000}-{BLOCK[1] // 1000}"
+    OUT = CACHE / "uscita"
+    OUT.mkdir(parents=True, exist_ok=True)
+FOLDER = {"swissalti3d": "dtm", "swissimage": "orto", "swisssurface3d-raster": "dsm"}
 CACHE.mkdir(parents=True, exist_ok=True)
 
 
 def tiles():
-    """Tasselli (ix, iz) relativi all'origine: valgono anche fuori dall'area attuale."""
+    """Tasselli (ix, iz) relativi all'origine: valgono anche fuori dall'area attuale. Nei blocchi solo quelli scelti da `regione/piano.py`."""
+    wanted = {tuple(t) for t in json.loads((RAW / "tasselli.json").read_text())} if BLOCK else None
     for e in range(AREA["eMin"], AREA["eMax"], TILE):
         for n in range(AREA["nMin"], AREA["nMax"], TILE):
-            yield (e - OE) // TILE, (n - ON) // TILE, e, n
+            if wanted is None or (e, n) in wanted:
+                yield (e - OE) // TILE, (n - ON) // TILE, e, n
 
 
 def to_local(p):
@@ -32,7 +43,11 @@ def to_local(p):
 
 
 def mosaic(pattern, bounds, res=None):
-    src = [rasterio.open(f) for f in sorted(RAW.glob(pattern))]
+    files = sorted(RAW.glob(pattern))
+    if BLOCK:
+        km = {f"{e}-{n}" for e in range(int(bounds[0]) // 1000, int(bounds[2] - 1) // 1000 + 1) for n in range(int(bounds[1]) // 1000, int(bounds[3] - 1) // 1000 + 1)}
+        files = [f for f in sorted((RAW / FOLDER[pattern.split("_")[0].rstrip("*")]).glob("*.tif")) if any(k in f.name for k in km)]
+    src = [rasterio.open(f) for f in files]
     if not src:
         raise SystemExit(f"Manca {pattern}: esegui prima download.py")
     a, _ = merge(src, bounds=bounds, res=res, resampling=rasterio.enums.Resampling.average)
