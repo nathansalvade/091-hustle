@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buffer, type WorldMeta } from './data';
 import type { Detail } from './detail';
 import type { HeightMap } from './heights';
+import type { Solid } from './buildings';
 import type { Physics } from '../game/physics';
 import { grade } from './railway';
 import { bare } from './sites';
@@ -22,27 +23,50 @@ export const WALK_GLSL = `
     float joint=max(smoothstep(.47-e,.5,f.y),smoothstep(.485-e,.5,f.x))*(1.-smoothstep(.3,.8,e));
     return vec3(.30,.285,.26)*(.78+.4*h)*(.75+.5*textureLod(road,u*.31,2.).r)*(1.-.5*joint)*(.85+.3*worn); }`;
 
+interface Tile { x: number; z: number; walk?: THREE.Mesh; paint?: THREE.Mesh; solid?: Solid; ramp?: Solid }
+
 /** Marciapiedi rialzati con cordolo e segnaletica orizzontale, posati sulle quote del terreno. */
 export class Streets {
   readonly group = new THREE.Group();
-  private readonly tiles: { x: number; z: number; walk?: THREE.Mesh; paint?: THREE.Mesh }[] = [];
+  private readonly tiles = new Map<string, Tile>();
   private readonly lifts = new Map<string, Uint8Array>();
   private readonly size: number;
 
-  constructor(private readonly meta: WorldMeta, private readonly heights: HeightMap, private readonly detail: Detail, private readonly ph: Physics) { this.size = meta.tileSize; }
+  private readonly walkMat: THREE.Material;
+  private readonly paintMat: THREE.Material;
+
+  constructor(private readonly meta: WorldMeta, private readonly heights: HeightMap, private readonly detail: Detail, private readonly ph: Physics) { this.size = meta.tileSize; this.walkMat = this.walkMaterial(); this.paintMat = this.paintMaterial(); }
 
   async load() {
-    const walkMat = this.walkMaterial(), paintMat = this.paintMaterial(), S = this.size;
     const [quads, kinds] = await Promise.all([buffer('markings.bin'), buffer('markings_col.bin')]);
     const byTile = this.sortMarkings(new Float32Array(quads), new Uint8Array(kinds));
     await Promise.all(this.meta.tiles.map(async ([ix, iz]) => {
-      const key = `${ix}_${iz}`, tile: Streets['tiles'][number] = { x: (ix + 0.5) * S, z: -(iz + 0.5) * S };
-      const g = this.walkGeometry(ix * S, -(iz + 1) * S, await buffer(`walks/${key}.bin`), key);
-      if (g) { tile.walk = new THREE.Mesh(g, walkMat); tile.walk.receiveShadow = true; this.group.add(tile.walk); }
-      const q = byTile.get(key);
-      if (q) { tile.paint = new THREE.Mesh(this.paintGeometry(q.p, q.k), paintMat); tile.paint.receiveShadow = true; tile.paint.renderOrder = 1; this.group.add(tile.paint); }
-      this.tiles.push(tile);
+      const key = `${ix}_${iz}`;
+      this.add(ix, iz, await buffer(`walks/${key}.bin`), byTile.get(key));
+      this.solidify(key);
     }));
+  }
+
+  /** Posa marciapiedi e segnaletica di un tassello; `marks`: quadrilateri in coordinate del gioco e loro tipo. */
+  add(ix: number, iz: number, walks: ArrayBuffer | null, marks?: { p: ArrayLike<number>; k: ArrayLike<number> }) {
+    const S = this.size, key = `${ix}_${iz}`, tile: Tile = { x: (ix + 0.5) * S, z: -(iz + 0.5) * S }, made = walks && this.walkGeometry(ix * S, -(iz + 1) * S, walks, key);
+    if (made) { tile.walk = new THREE.Mesh(made.g, this.walkMat); tile.walk.receiveShadow = true; tile.solid = made.solid; tile.ramp = made.ramp; this.group.add(tile.walk); }
+    if (marks?.k.length) { tile.paint = new THREE.Mesh(this.paintGeometry(marks.p, marks.k), this.paintMat); tile.paint.receiveShadow = true; tile.paint.renderOrder = 1; this.group.add(tile.paint); }
+    this.tiles.set(key, tile);
+    return tile;
+  }
+
+  /** Rende solidi i marciapiedi di un tassello, con le rampe che addolciscono i cordoli. */
+  solidify(key: string) {
+    const t = this.tiles.get(key);
+    if (t?.solid) this.ph.mesh(t.solid);
+    if (t?.ramp?.indices.length) this.ph.mesh(t.ramp, true);
+  }
+
+  remove(key: string) {
+    const t = this.tiles.get(key);
+    for (const m of [t?.walk, t?.paint]) if (m) { this.group.remove(m); m.geometry.dispose(); }
+    this.tiles.delete(key); this.lifts.delete(key);
   }
 
   /** Rialzo del marciapiede in un punto, in metri; 0 dove si cammina sul terreno. */
@@ -66,7 +90,7 @@ export class Streets {
     return out;
   }
 
-  private paintGeometry(p: number[], k: number[]) {
+  private paintGeometry(p: ArrayLike<number>, k: ArrayLike<number>) {
     const n = k.length, pos = new Float32Array(n * 12), nor = new Float32Array(n * 12), uv = new Float32Array(n * 8), kind = new Uint8Array(n * 4), idx = new Uint32Array(n * 6);
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < 4; j++) {
@@ -127,12 +151,10 @@ export class Streets {
       const o = ramp.length / 3; ramp.push(ax, ta, az, ax + nx * 0.22, ya - 0.01, az + nz * 0.22, bx + nx * 0.22, yb - 0.01, bz + nz * 0.22, bx, tb, bz); ri.push(o, o + 1, o + 2, o, o + 2, o + 3);
     }
     if (!out.length) return null;
-    this.ph.mesh({ positions: Float32Array.from(solid), indices: Uint32Array.from(si) });
-    if (ri.length) this.ph.mesh({ positions: Float32Array.from(ramp), indices: Uint32Array.from(ri) }, true);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 2)); g.setIndex(out);
-    return g;
+    return { g, solid: { positions: Float32Array.from(solid), indices: Uint32Array.from(si) }, ramp: { positions: Float32Array.from(ramp), indices: Uint32Array.from(ri) } };
   }
 
   private mark(grid: Uint8Array, n: number, t: number[][], v: number) {
@@ -190,7 +212,7 @@ export class Streets {
   /** I marciapiedi si vedono dove il terreno ha la maglia fine; da lontano li dipinge il terreno. */
   update(x: number, z: number, radius: number) {
     const c = this.size / 2;
-    for (const t of this.tiles) {
+    for (const t of this.tiles.values()) {
       const d = Math.max(Math.abs(t.x - x), Math.abs(t.z - z)) - c;
       if (t.walk) t.walk.visible = d < radius + 30;
       if (t.paint) t.paint.visible = d < radius + 260;

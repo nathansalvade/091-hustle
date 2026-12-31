@@ -22,6 +22,8 @@ async function answer(q: Ask) {
     return;
   }
   const pack = await read(q.url), { data, meta } = pack;
+  // coordinate di facciata: da centimetri a metri, come nei materiali della citta'
+  for (const k of Object.keys(data)) if (k.endsWith('.u')) data[k] = Float32Array.from(data[k], (v) => v / 100);
   if (q.kind === 'paesaggio') {
     const k = q.side / q.step, w = k + 3, h = undelta(data.h as Uint16Array, w), u = meta.q ?? 0.01, can = data.chioma as Uint8Array | undefined;
     delete data.h; delete data.chioma;

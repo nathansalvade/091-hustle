@@ -1,10 +1,10 @@
-/** Altezze del terreno di un tassello: nodi ogni metro con 1 m di bordo, centimetri sopra quota origine - 20 m. */
+/** Altezze del terreno di un tassello: nodi ogni metro con 1 m di bordo, centimetri sopra `base` (in citta' quota origine - 20 m). */
 export class HeightTile {
   readonly n: number;
   /** Superficie sopra gli scavi: strada, prato e marciapiedi stanno su una soletta. */
   top: Uint16Array | null = null;
   open: ((x: number, z: number) => boolean) | null = null;
-  constructor(readonly ix: number, readonly iz: number, readonly size: number, private readonly raw: Uint16Array) {
+  constructor(readonly ix: number, readonly iz: number, readonly size: number, private readonly raw: Uint16Array, private readonly base = -20) {
     this.n = size + 3;
     if (raw.length !== this.n * this.n) throw new Error(`Tassello ${ix}_${iz}: dimensione inattesa ${raw.length}`);
   }
@@ -12,10 +12,10 @@ export class HeightTile {
   /** bordo nord (z minima) */
   get z0() { return -(this.iz + 1) * this.size; }
   /** c, r: indici in metri da ovest e da nord, ammessi da -1 a size+1 */
-  node(c: number, r: number): number { return this.raw[(r + 1) * this.n + c + 1] / 100 - 20; }
+  node(c: number, r: number): number { return this.raw[(r + 1) * this.n + c + 1] / 100 + this.base; }
   copy() { return this.raw.slice(); }
   /** Quota della superficie di sopra; uguale a `node` dove non c'e' scavo. */
-  upper(c: number, r: number): number { return (this.top ?? this.raw)[(r + 1) * this.n + c + 1] / 100 - 20; }
+  upper(c: number, r: number): number { return (this.top ?? this.raw)[(r + 1) * this.n + c + 1] / 100 + this.base; }
   /** Vero se sotto la cella c'e' uno scavo. */
   dug(c: number, r: number): boolean {
     const t = this.top, i = (r + 1) * this.n + c + 1;
@@ -26,7 +26,7 @@ export class HeightTile {
     let changed = false;
     for (let r = -1; r <= this.size + 1; r++) for (let c = -1; c <= this.size + 1; c++) {
       const h = this.node(c, r), k = f(this.x0 + c, this.z0 + r, h);
-      if (k !== h) { this.raw[(r + 1) * this.n + c + 1] = Math.round((k + 20) * 100); changed = true; }
+      if (k !== h) { this.raw[(r + 1) * this.n + c + 1] = Math.round((k - this.base) * 100); changed = true; }
     }
     return changed;
   }
@@ -36,12 +36,15 @@ export class HeightMap {
   private readonly tiles = new Map<string, HeightTile>();
   constructor(readonly size: number) {}
   add(t: HeightTile) { this.tiles.set(`${t.ix}_${t.iz}`, t); }
+  remove(t: HeightTile) { this.tiles.delete(`${t.ix}_${t.iz}`); }
+  /** Rilievo piu' largo, usato dove il tassello dettagliato non e' caricato. */
+  coarse: (x: number, z: number) => number | null = () => null;
   all() { return [...this.tiles.values()]; }
   tileAt(x: number, z: number) { return this.tiles.get(`${Math.floor(x / this.size)}_${Math.floor(-z / this.size)}`); }
-  /** Quota sulla maglia da 1 m, con la stessa diagonale dei triangoli disegnati; null fuori dall'area. Sopra gli scavi coperti vale la strada, non il fondo. */
+  /** Quota sulla maglia da 1 m, con la stessa diagonale dei triangoli disegnati; dove manca il tassello vale il rilievo largo, null se non c'e' neppure quello. Sopra gli scavi coperti vale la strada, non il fondo. */
   at(x: number, z: number): number | null {
     const t = this.tileAt(x, z);
-    if (!t) return null;
+    if (!t) return this.coarse(x, z);
     const fx = x - t.x0, fz = z - t.z0;
     const c = Math.min(Math.floor(fx), this.size - 1), r = Math.min(Math.floor(fz), this.size - 1);
     const q = t.dug(c, r) && !t.open!(x, z) ? (i: number, j: number) => t.upper(i, j) : (i: number, j: number) => t.node(i, j);

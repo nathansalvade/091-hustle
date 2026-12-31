@@ -60,7 +60,13 @@ export function release(root: THREE.Object3D) {
 
 /** Texture con la riga 0 a nord: v cresce verso sud, come l'asse z del mondo. */
 export async function texture(p: string, srgb = true): Promise<THREE.Texture> {
-  const bitmap = await createImageBitmap(await (await get(p)).blob(), { colorSpaceConversion: 'none' });
+  return fromBitmap(await createImageBitmap(await (await get(p)).blob(), { colorSpaceConversion: 'none' }), srgb);
+}
+
+/** Indirizzo di un file di dati, per chi lo legge fuori dal filo principale. */
+export const dataUrl = url;
+
+export function fromBitmap(bitmap: ImageBitmap, srgb = true): THREE.Texture {
   const t = new THREE.Texture(bitmap as unknown as HTMLImageElement);
   t.flipY = false;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;

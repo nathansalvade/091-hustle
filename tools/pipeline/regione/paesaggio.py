@@ -8,13 +8,16 @@ Uso: python paesaggio.py foto|monti|vicino [km]      (`vicino` va dopo `opere.py
 import pickle
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import rasterio
 import shapely
 from PIL import Image
+from rasterio.features import rasterize
 from rasterio.merge import merge
+from rasterio.transform import from_origin
 from scipy import ndimage as ndi
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
@@ -123,11 +126,13 @@ def near(job):
     if top is not None:
         chm = top - np.repeat(np.repeat(a, 2, 0), 2, 1)
         chm[(top < 150) | (chm < 1.5) | (chm > 50)] = 0
+        # sul lago artificiale i due voli hanno livelli diversi: la differenza e' acqua, non bosco
+        water = [q for q in lakes() if q.intersects(shapely.box(*b))]
+        if water:
+            chm[rasterize([(q, 1) for q in water], chm.shape, transform=from_origin(b[0], b[3], 1, 1), dtype="uint8") > 0] = 0
     km = [RAW / "edifici_km" / f"{e // 1000 + i}-{n // 1000 + j}.pkl" for i in (-1, 0, 1) for j in (-1, 0, 1)]
     recs = [r for f in km if f.exists() for r in pickle.load(open(f, "rb")) if e - 60 < r["c"][0] < e + 1060 and n - 60 < r["c"][1] < n + 1060 and r["roof"]]
     if recs:
-        from rasterio.features import rasterize
-        from rasterio.transform import from_origin
         feet = [shapely.convex_hull(shapely.MultiPoint(np.concatenate(r["roof"])[:, :2])) for r in recs]
         feet = [f.buffer(1.5) for f in feet if f.geom_type == "Polygon"]
         if feet:
@@ -160,6 +165,11 @@ def near(job):
             trees = np.column_stack([ex - OE, ON - ny, hh, rad, kind]).astype(np.float32)
     pickle.dump({"h": h.astype(np.float32), "chioma": np.clip(canopy, 0, 50), "alberi": trees, "case": houses(recs, e, n)}, open(OUT / f"0_{e}_{n}.pkl", "wb"))
     return len(trees), sum(len(r["roof"]) + len(r["wall"]) for r in recs)
+
+
+@lru_cache
+def lakes():
+    return [shapely.force_2d(q).buffer(3) for q, a in pickle.load(open(RAW / "tlm.pkl", "rb"))["TLM_BODENBEDECKUNG"] if a["OBJEKTART"] == 10]
 
 
 def houses(recs, e, n):

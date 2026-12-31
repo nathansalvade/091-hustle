@@ -159,8 +159,8 @@ const HOLE = `
     }
   }`;
 
-interface Tile { mesh: THREE.InstancedMesh; x: number; z: number; small: boolean }
-interface Store { mats: Float32Array; inst: Float32Array; wall: Float32Array }
+interface Tile { key: string; mesh: THREE.InstancedMesh; x: number; z: number; small: boolean }
+interface Store { key: string; x: number; z: number; mats: Float32Array; inst: Float32Array; wall: Float32Array }
 
 /** Aperture che da lontano non si distinguono: si risparmia una chiamata di disegno per tassello. */
 const SMALL = new Set([T.Piccola, T.Feritoia, T.Insegna, T.Porta, T.Garage, T.Atrio]);
@@ -178,7 +178,7 @@ export class Windows {
   readonly hands = { value: new THREE.Vector2() };
   /** Vetrine: di sera rischiarano il marciapiede davanti. */
   readonly shops: Glow[] = [];
-  private readonly sets: Tile[] = [];
+  private sets: Tile[] = [];
   private readonly geo = NOM.map((_, t) => [build(t, true), build(t, false)] as const);
   private readonly materials: THREE.MeshStandardMaterial[];
   private readonly all = NOM.map(() => [] as Store[]);
@@ -225,20 +225,21 @@ export class Windows {
     return m;
   }
 
-  add(raw: ArrayBuffer, x: number, z: number) {
+  /** Aperture di un tassello col centro in (x, z). `glow`: dove annotare le vetrine, se non fra quelle della citta'. */
+  add(raw: ArrayBuffer, x: number, z: number, key = 'citta', glow = this.shops) {
     const v = new DataView(raw), n = raw.byteLength / STRIDE, by = NOM.map(() => [] as number[]);
     for (let i = 0; i < n; i++) if (!cut(v.getFloat32(i * STRIDE, true), v.getFloat32(i * STRIDE + 8, true))) by[v.getUint8(i * STRIDE + 28)].push(i * STRIDE);
     this.count += n;
     const m = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(), c = new THREE.Color();
     by.forEach((list, t) => {
       if (!list.length) return;
-      const s: Store = { mats: new Float32Array(list.length * 16), inst: new Float32Array(list.length * 4), wall: new Float32Array(list.length * 4) };
+      const s: Store = { key, x, z, mats: new Float32Array(list.length * 16), inst: new Float32Array(list.length * 4), wall: new Float32Array(list.length * 4) };
       list.forEach((o, i) => {
         const f = (k: number) => v.getFloat32(o + k * 4, true), seed = v.getUint8(o + 29), code = v.getUint16(o + 30, true);
         const tint = t === T.Vetrina ? AWNINGS[code & 3] : SHUTTERS[(seed & 7) % SHUTTERS.length];
         Z.set(f(3), 0, f(4)).normalize();
         X.crossVectors(Y, Z);
-        if (t === T.Vetrina) { const y = f(1), low = y - f(6) / 2; this.shops.push({ x: f(0) + Z.x * 0.3, y: y + 0.2, z: f(2) + Z.z * 0.3, ground: Math.min(low, y - 1), power: 4 * f(5) / 2.3, reach: 8, face: [Z.x, Z.z] }); }
+        if (t === T.Vetrina) { const y = f(1), low = y - f(6) / 2; glow.push({ x: f(0) + Z.x * 0.3, y: y + 0.2, z: f(2) + Z.z * 0.3, ground: Math.min(low, y - 1), power: 4 * f(5) / 2.3, reach: 8, face: [Z.x, Z.z] }); }
         m.makeBasis(X.clone().multiplyScalar(f(5) / NOM[t][0]), Y.clone().multiplyScalar(f(6) / NOM[t][1]), Z);
         m.setPosition(f(0) + Z.x * 0.01, f(1), f(2) + Z.z * 0.01);
         m.toArray(s.mats, i * 16);
@@ -249,9 +250,17 @@ export class Windows {
       });
       const mesh = this.make(t, false, s, list.length);
       mesh.computeBoundingSphere();
-      this.sets.push({ mesh, x, z, small: SMALL.has(t) });
+      this.sets.push({ key, mesh, x, z, small: SMALL.has(t) });
       this.all[t].push(s);
     });
+  }
+
+  /** Toglie le aperture di un tassello che si scarica. */
+  remove(key: string) {
+    for (const s of this.sets) if (s.key === key) { this.group.remove(s.mesh); s.mesh.dispose(); for (const k of ['position', 'normal', 'aPart']) s.mesh.geometry.deleteAttribute(k); s.mesh.geometry.dispose(); } // le forme sono in comune: si libera solo cio' che e' del tassello
+    this.sets = this.sets.filter((s) => s.key !== key);
+    this.all.forEach((l, t) => { this.all[t] = l.filter((s) => s.key !== key); });
+    this.last.set(1e9, 0);
   }
 
   /** Aperture di tutte le facciate, per chi deve appoggiarsi a un muro senza coprirle. */
@@ -259,7 +268,7 @@ export class Windows {
     return this.all.flatMap((sets, t) => sets.flatMap(({ mats: m }) => Array.from({ length: m.length / 16 }, (_, i) => { const o = i * 16; return { x: m[o + 12], y: m[o + 13], z: m[o + 14], w: Math.hypot(m[o], m[o + 2]) * NOM[t][0], h: m[o + 5] * NOM[t][1], nx: m[o + 8], nz: m[o + 10] }; })));
   }
 
-  private make(t: T, near: boolean, s: Store, n: number) {
+  private make(t: T, near: boolean, s: Pick<Store, 'mats' | 'inst' | 'wall'>, n: number) {
     const geo = new THREE.BufferGeometry(), g = this.geo[t][near ? 0 : 1];
     for (const k of ['position', 'normal', 'aPart']) geo.setAttribute(k, g.getAttribute(k));
     geo.setAttribute('aInst', new THREE.InstancedBufferAttribute(s.inst, 4)); geo.setAttribute('aWall', new THREE.InstancedBufferAttribute(s.wall, 4));
@@ -286,7 +295,7 @@ export class Windows {
     this.near.forEach((m, t) => {
       const M = m.instanceMatrix.array as Float32Array, inst = m.geometry.getAttribute('aInst') as THREE.InstancedBufferAttribute, wall = m.geometry.getAttribute('aWall') as THREE.InstancedBufferAttribute;
       let n = 0;
-      for (const a of this.all[t]) for (let i = 0; i < a.mats.length && n < CAP; i += 16) {
+      for (const a of this.all[t]) if (Math.max(Math.abs(a.x - x), Math.abs(a.z - z)) < near + 160) for (let i = 0; i < a.mats.length && n < CAP; i += 16) {
         if ((a.mats[i + 12] - x) ** 2 + (a.mats[i + 14] - z) ** 2 > near * near) continue;
         M.set(a.mats.subarray(i, i + 16), n * 16);
         (inst.array as Float32Array).set(a.inst.subarray(i / 4, i / 4 + 4), n * 4); (wall.array as Float32Array).set(a.wall.subarray(i / 4, i / 4 + 4), n * 4);

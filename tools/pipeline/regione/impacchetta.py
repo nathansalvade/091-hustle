@@ -3,6 +3,7 @@
 Formato: «R1», lunghezza dell'intestazione, intestazione JSON, dati binari compressi (deflate), immagini WebP cosi' come sono.
 L'intestazione elenca le sezioni: nome, tipo, posizione e numero di elementi. Le quote sono differenze fra nodi vicini, cosi' si comprimono meglio.
 """
+import io
 import json
 import pickle
 import struct
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+from scipy import ndimage as ndi
 from PIL import Image
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
@@ -72,6 +74,12 @@ def delta(a):
     return (d & 0xFFFF).astype("<u2")
 
 
+def dense(c, step):
+    """Il terreno si alza solo dove la chioma e' continua: un albero isolato, da lontano, sembrerebbe uno scoglio."""
+    cover = ndi.uniform_filter((c > 2.5).astype(np.float32), round(35 / step) | 1, mode="nearest")
+    return np.clip((cover - 0.35) / 0.35, 0, 1)
+
+
 def read_glb(f):
     b = f.read_bytes()
     n = struct.unpack("<I", b[12:16])[0]
@@ -122,7 +130,7 @@ def tile(t):
     a, b_ = np.clip(R - 5, 0, pad.shape[0]), np.clip(R + 5, 0, pad.shape[0])
     l, rr = np.clip(C - 5, 0, pad.shape[1]), np.clip(C + 5, 0, pad.shape[1])
     mean = (cs[b_, rr] - cs[a, rr] - cs[b_, l] + cs[a, l]) / ((b_ - a) * (rr - l))
-    k.add("chioma", np.clip(np.round(mean * 5), 0, 255).astype("u1").ravel())
+    k.add("chioma", np.clip(np.round(mean * dense(mean, 5) * 5), 0, 255).astype("u1").ravel())
     # edifici
     f = src / "buildings" / f"{name}.glb"
     for g, m in read_glb(f).items():
@@ -170,6 +178,12 @@ def tile(t):
     k.meta["arredo"] = {q: v for q, v in keep.items() if v}
     for suf, key in (("", "suolo"), ("_m", "m"), ("_n", "n"), ("_w", "w")):
         k.img.append((key, (src / "suolo" / f"{name}{suf}.webp").read_bytes()))
+    # il tassello visto da lontano: la stessa foto del paesaggio attorno, alla stessa misura
+    f = Image.open(RAW / "paesaggio" / "foto" / f"0_{e0}_{n1 - 1000}.jpg")
+    q = f.width / 1000
+    b = io.BytesIO()
+    f.crop(tuple(round(v * q) for v in (bx - e0, n1 - bn - TILE, bx - e0 + TILE, n1 - bn))).save(b, "webp", quality=74, method=5)
+    k.img.append(("foto", b.getvalue()))
     k.write(DEST / "t" / f"{name}.pak")
     return [ix, iz, base]
 
@@ -194,7 +208,8 @@ def land(f):
         base = float(np.floor(h.min()) - 1)
         k.meta["b"], k.meta["q"] = base, 0.05
         k.add("h", delta(np.round((h - base) / 0.05)))
-        k.add("chioma", np.round(d["chioma"][1:-1, 1:-1] * 5).astype("u1").ravel())
+        c = d["chioma"][1:-1, 1:-1]
+        k.add("chioma", np.clip(np.round(c * dense(c, 5) * 5), 0, 255).astype("u1").ravel())
         t = d["alberi"]
         if len(t):
             k.add("alberi", np.column_stack([(t[:, 0] - (e - OE)) * 50, (t[:, 1] - (ON - n - 1000)) * 50]).round().clip(0, 65535).astype("<u2").ravel())
@@ -211,7 +226,7 @@ def land(f):
             c, s = (lo + hi) / 2, float((hi - lo).max() / 2)
             k.meta["m"], k.meta["case"] = {"case": [round(float(x), 4) for x in (*c, s)]}, start
             k.add("case.p", np.round((p - c) / s * 32767).astype("<i2").ravel())
-            k.add("case.c", linear(np.concatenate(C)).ravel())
+            k.add("case.c", np.repeat(linear(np.concatenate(C)), 3, 0).ravel())
         q, px = 68, 768
     else:
         base = float(np.floor(h.min()) - 1)
@@ -219,7 +234,6 @@ def land(f):
         k.add("h", delta(np.round((h - base) / 0.06)))
         q, px = 74, 1024
     im = Image.open(RAW / "paesaggio" / "foto" / f"{f.stem}.jpg")
-    import io
     b = io.BytesIO()
     im.resize((px, px)).save(b, "webp", quality=q, method=5)
     k.img.append(("suolo", b.getvalue()))
