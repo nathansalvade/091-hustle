@@ -428,9 +428,10 @@ class Opere:
             return
         m0, m1 = max(1, m0), min(len(p) - 2, m1)
         if not rail:
-            for sl, deck in ((slice(max(0, m0 - 14), m0 + 1), decks[0]), (slice(m1, min(len(p), m1 + 15)), decks[1])):
-                if deck is None and sl.stop - sl.start > 2:
-                    self.trincea(p[sl], self.manto(G[sl], z[sl], deck is decks[1] and sl.start == m1), w / 2 + 0.8)
+            for sl, deck, out in ((slice(max(0, m0 - 14), m0 + 1), decks[0], False), (slice(m1, min(len(p), m1 + 15)), decks[1], True)):
+                if sl.stop - sl.start > 2:
+                    # su un ponte la scarpata resta sotto l'impalcato
+                    self.trincea(p[sl], self.manto(G[sl], z[sl], out) if deck is None else z[sl] - 0.9, w / 2 + 0.8)
         p, z, G = p[m0:m1 + 1], z[m0:m1 + 1], G[m0:m1 + 1]
         # il piano parte esattamente dal manto fuori, e raggiunge la sua quota in 25 m
         for i, o, deck in ((0, -1, decks[0]), (-1, 1, decks[1])):
@@ -835,7 +836,7 @@ class Opere:
         L = lambda a: np.round(np.column_stack([a[:, 0] - OE, a[:, 2] - OH, ON - a[:, 1]]), 2).tolist()
         json.dump({"gallerie": [{"p": L(d["p"][:: 2] if len(d["p"]) % 2 else np.vstack([d["p"][::2], d["p"][-1:]])), "w": round(d["hw"], 2), "h": round(d["top"], 2)} for d in self.tubes],
                    "ponti": [{"p": L(d["p"]), "w": round(d["w"], 2), "k": d["k"]} for d in self.decks],
-                   "carreggiate": [{"p": [[round(x - OE, 1), round(ON - y, 1)] for x, y in np.array(w["l"].coords)[:, :2]], "w": round(float(self.width(w["l"], w["k"], w["g"])), 1)} for w in self.car_lines]}, open(OUT / "opere.json", "w"))
+                   "carreggiate": [{"p": [[round(x - OE, 1), round(ON - y, 1)] for x, y in np.array(w["l"].coords)[:, :2]], "w": round(float(self.width(w["l"], w["k"], w["g"])), 1), "k": w["k"]} for w in self.car_lines]}, open(OUT / "opere.json", "w"))
         print("triangoli", dict(tris))
 
 

@@ -1,9 +1,10 @@
 # 091-HUSTLE
 
-Un gioco 3D per Windows e macOS ambientato nella vera Locarno (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione. In città si incontrano passanti, ciclisti, animali, un traffico leggero e l'autobus della linea 1, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
+Un gioco 3D per Windows e macOS ambientato nel vero Locarnese (Ticino, Svizzera). Si cammina e si guida fra Piazza Grande, la Città Vecchia, il Castello Visconteo, il lungolago e la stazione; poi la strada continua, senza caricamenti, per Muralto, Minusio, Tenero e Gordola e sale tutta la Valle Verzasca: la diga di Contra, Vogorno, Corippo, Lavertezzo con il Ponte dei Salti, Brione, Gerra, Frasco e Sonogno. In città si incontrano passanti, ciclisti, animali, un traffico leggero e l'autobus della linea 1, e si può salire su tutte le auto in sosta. Rilievo, edifici, strade, alberi e montagne derivano da dati geografici aperti.
 
 ![Piazza Grande, con passanti e cani](docs/img/piazza.jpg)
 ![Locarno dall'alto](docs/img/alto.jpg)
+![Lavertezzo e il Ponte dei Salti](docs/img/verzasca.jpg)
 
 ## Installare
 
@@ -94,7 +95,13 @@ Se i fotogrammi calano a lungo il gioco abbassa da solo la risoluzione. Se va an
 | Suolo | Ortofoto a 10 cm | Auto e ombre rimosse dalle strade, trama dei materiali |
 | Alberi | Posizione; altezza e chioma dal LiDAR 2020 | Specie, salvo dove OSM la indica (altrove è scelta fra quelle tipiche del Lago Maggiore in base a forma e posizione); gli alberi noti solo a OSM e non visti dal LiDAR hanno 6 m presunti |
 | Arredo urbano | Posizione da OSM (dove è mappato) | Modelli |
-| Montagne e versante | Rilievo, ortofoto ed edifici reali entro circa 1,3 km | Colore dei muri |
+| Territorio da Minusio a Sonogno | Rilievo (1 m lungo strade e paesi, 5–25 m più lontano), ortofoto, piante e volumi degli edifici, strade, binari, alberi dal LiDAR, muri di sostegno di swissTLM3D e OSM | Facciate, finestre e materiali; segnaletica, guardrail e parapetti lungo le scarpate; arredo dove OSM non lo indica |
+| Ponti e gallerie | Posizione, andamento e quote da OSM e swissTLM3D | Spessori, pilastri, ringhiere, fronti e interni delle gallerie. La galleria autostradale Mappo–Morettina è chiusa |
+| Verzasca e affluenti | Corso, larghezza e quota del pelo d'acqua | Profondità, correnti, rapide; massi del greto in parte presi dal rilievo, in parte aggiunti |
+| Diga della Verzasca e lago | Posizione, arco, altezza, coronamento, livello del lago a 455 m | Spessore ai piedi, sfioratori, particolari tecnici |
+| Ponte dei Salti | Posizione, lunghezza, due archi, quote | Forma esatta delle pietre |
+| Cartelli di località | Corippo, Frasco e Sonogno da OSM | Gli altri stanno dove la strada entra nell'abitato |
+| Montagne e versanti | Rilievo e ortofoto reali fino a circa 20 km | Sulle pareti ripide la roccia ha una trama generica, perché la foto è presa dall'alto |
 | Veicoli | – | Dieci modelli inventati: sei auto guidabili, autobus, moto, scooter e biciclette; targhe di fantasia; quali stalli sono occupati |
 | Autobus della linea 1 | Vie percorse, ordine e posizione delle fermate nei due versi, da OSM e dall'orario ufficiale | Tratto dentro la zona: a ovest la linea prosegue per Ascona e Losone, a est per Muralto, Minusio, Tenero e Gordola. Orari, soste, livrea e modello sono inventati; nessun marchio |
 | Traffico | Strade, sensi unici | Numero di auto, percorsi, precedenze, velocità |
@@ -128,13 +135,15 @@ npm run dev
 | `npm run dist` | Pacchetti per il sistema in uso, in `release/` |
 | `node tools/bot.mjs` | Un bot percorre stazione → Piazza Grande → castello, a piedi e in auto, e attraversa la stazione, il sottopasso della rotonda e gli altri luoghi modellati; prova anche telecamera sotto gli archi, mappa ed Esc (serve Playwright) |
 | `node tools/shots.mjs shots` | Screenshot di controllo (serve Playwright) |
+| `node tools/viaggio.mjs intero` | Guida da Locarno a Sonogno, 33 km, in un solo viaggio; senza `intero` prova sei tratti insieme, con un numero uno solo. Cerca blocchi, salti di quota, buchi ed errori (serve Playwright) |
+| `node tools/mappa.mjs shots` | Immagini della mappa grande a quattro ingrandimenti (serve Playwright) |
 | `node tools/cabin.mjs shots` | Screenshot dall'abitacolo e da fuori, su Via Luini, Viale Balli e Via Stazione (serve Playwright) |
 | `node tools/fisica.mjs` | Misura contatto delle ruote, assetto, frenata, cordoli e stabilità della telecamera (serve Playwright) |
 | `node tools/urti.mjs` | Circa 145 urti contro facciate, arredo, auto, traffico e autobus: cerca compenetrazioni, voli e ribaltamenti (serve Playwright) |
 | `node tools/spai.mjs` | Investe la persona del Centro professionale a otto velocità e controlla che si rialzi; poi verifica che nessun altro passante abbia un corpo fisico (serve Playwright) |
 | `node tools/autobus.mjs 700` | Segue l'autobus nei due versi fra traffico e passanti: fermate, blocchi, contatti (serve Playwright) |
 | `node tools/memoria.mjs` | Cerca perdite di memoria fra partite, giri e auto in sosta (serve Playwright) |
-| `node tools/vita.mjs shots` | Fa vivere la città per 40 secondi in cinque luoghi, controlla passanti e animali, li fotografa (serve Playwright) |
+| `node tools/vita.mjs shots` | Fa vivere la città e i paesi per 40 secondi in undici luoghi, controlla passanti e animali, li fotografa (serve Playwright) |
 | `node tools/stress.mjs 1 2` | Comandi casuali ripetibili (seme, minuti simulati) a frequenze di fotogramma diverse, con controlli a ogni passo (serve Playwright) |
 | `node tools/opzioni.mjs shots` | Muove ogni impostazione dal menu e misura se agisce; livello audio e gamepad finto (serve Playwright) |
 | `node tools/vetture.mjs shots` | Entra in ogni tipo di auto, guida, sterza, scende e fotografa (serve Playwright) |
@@ -144,7 +153,7 @@ npm run dev
 
 ### Rigenerare i dati
 
-I dati convertiti della città (circa 60 MB) sono in `public/data`, in Git LFS. Per ricrearli servono Python 3.12 o successivo e circa 5 GB liberi: lo script scarica circa 4 GB da swisstopo e OpenStreetMap.
+I dati convertiti della città (circa 35 MB) sono in `public/data`, in Git LFS. Per ricrearli servono Python 3.12 o successivo e circa 5 GB liberi: lo script scarica circa 4 GB da swisstopo e OpenStreetMap.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate && pip install -r tools/pipeline/requirements.txt
@@ -152,6 +161,14 @@ python -m venv .venv && . .venv/bin/activate && pip install -r tools/pipeline/re
 ```bash
 python tools/pipeline/build.py
 ```
+
+Il territorio da Minusio a Sonogno (circa 190 MB, in `public/data/regione`) si rigenera dopo la città. Servono circa 40 GB liberi e diverse ore, soprattutto per scaricare:
+
+```bash
+python tools/pipeline/regione/build.py
+```
+
+Anche qui si può ripartire da un passo, per esempio `python tools/pipeline/regione/build.py opere`.
 
 Se un download non riesce, lo script si ferma e indica il file esatto da scaricare a mano. Per ripartire da un passo: `python tools/pipeline/build.py ground`. OpenStreetMap cambia nel tempo, quindi il risultato può differire leggermente.
 
@@ -170,9 +187,9 @@ python tools/linea1/scarica.py
 npm run build && node tools/linea1/posa.mjs
 ```
 
-### Aggiungere zone della città
+### Aggiungere territorio
 
-In `tools/pipeline/config.json` allarga `area` (a multipli di 250 m), aggiungi i chilometri quadrati necessari in `sources` e allarga `osmBbox`. Il gioco legge l'elenco dei tasselli da `world.json`. La Madonna del Sasso è circa 100 m a nord dell'area attuale: oggi si vede sullo sfondo.
+In `tools/pipeline/regione.json` allarga il contorno `zona`, `osmBbox` e `stacBbox`, aggiungi i paesi in `luoghi` e rilancia `regione/build.py`. Il gioco legge tasselli, paesi, ponti e gallerie da `public/data/regione/indice.json`: nel codice non ci sono coordinate da cambiare. La città di `config.json` resta a parte, con i suoi luoghi modellati a mano.
 
 ### Rami e rilasci
 
@@ -183,7 +200,7 @@ Con Claude Code basta scrivere **«Pubblica la versione»** (con il numero, se s
 ## Dati e licenze
 
 - © swisstopo: swissBUILDINGS3D 3.0, swissALTI3D, swissALTIRegio, SWISSIMAGE, swissSURFACE3D, swissTLM3D ([condizioni](https://www.swisstopo.admin.ch/it/condizioni-generali-dutilizzo-ogd))
-- © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`, `src/game/linea1.json`, `tools/linea1/tracciato.json`) restano sotto ODbL.
+- © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL 1.0. I file derivati da OSM (`map.json`, `props.json`, `markings.bin`, `regione/`, `src/game/linea1.json`, `tools/linea1/tracciato.json`) restano sotto ODbL.
 - Persone: corpi, volti, capelli e parte degli abiti da [MakeHuman](https://files.makehumancommunity.org/) e dalla sua comunità, CC0 1.0 (autori in `public/licenze/MakeHuman-CC0.txt`). Veicoli e animali sono modelli originali
 - Three.js (MIT), Rapier (Apache 2.0), Electron ed electron-updater (MIT)
 - Caratteri del menu: Bodoni Moda e Jost, SIL Open Font License 1.1 (testi in `public/licenze`)

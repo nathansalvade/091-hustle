@@ -1,7 +1,7 @@
 {
   "name": "locarno3d",
   "productName": "091-HUSTLE",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Gioco 3D ambientato nella vera Locarno, costruito su dati geografici aperti",
   "author": "nathansalvade",
   "private": true,

@@ -190,7 +190,7 @@ def tile(t):
     p = json.loads((src / "props.json").read_text())
     here = lambda x, z: x0 <= x < x0 + TILE and z0 <= z < z0 + TILE
     keep = {"props": {q: v2 for q, v in p["props"].items() if (v2 := [o for o in v if here(o[0], o[2])])}, "signs": {q: v2 for q, v in p["signs"].items() if (v2 := [o for o in v if here(o[0], o[2])])},
-            "plates": [o for o in p["plates"] if here(o[0], o[2])], "stalls": [o for o in p["stalls"] if here(o[0], o[2])], "cars": [o for o in p["cars"] if here(o[0], o[2])]}
+            "plates": [o for o in p["plates"] if here(o[0], o[2])], "stalls": [o for o in p["stalls"] if here(o[0], o[2]) and not CLEAR["transito"].contains(shapely.Point(o[0], o[2]))], "cars": [o for o in p["cars"] if here(o[0], o[2]) and CLEAR["area"].distance(shapely.Point(o[0], o[2])) > 1.2]}
     k.meta["arredo"] = {q: v for q, v in keep.items() if v}
     for suf, key in (("", "suolo"), ("_m", "m"), ("_n", "n"), ("_w", "w")):
         k.img.append((key, (src / "suolo" / f"{name}{suf}.webp").read_bytes()))
@@ -214,7 +214,9 @@ def clear_init():
         # davanti agli imbocchi la carreggiata resta libera
         shapely.LineString([(a[0], a[2]), (a[0] + (a[0] - b[0]) * 6, a[2] + (a[2] - b[2]) * 6)]).buffer(d["w"] + 0.8) for d in o["gallerie"] for a, b in ((d["p"][0], d["p"][1]), (d["p"][-1], d["p"][-2]))] + [
         shapely.LineString(d["p"]).buffer(max(0.8, d["w"] / 2 - 0.2), cap_style="flat") for d in o["carreggiate"]])
-    shapely.prepare(CLEAR["area"])
+    # sulle strade di transito nessuna auto in sosta, neppure dove uno stallo disegnato le sfiora
+    CLEAR["transito"] = shapely.union_all([shapely.LineString(d["p"]).buffer(max(0.8, d["w"] / 2 - 0.5), cap_style="flat") for d in o["carreggiate"] if d["k"] != "service"])
+    shapely.prepare([CLEAR["area"], CLEAR["transito"]])
 
 
 def land(f):

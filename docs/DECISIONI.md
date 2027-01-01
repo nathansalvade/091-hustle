@@ -81,6 +81,29 @@
 | Dopo un urto spinta verso l'alto e rotazione hanno un tetto | Gli spigoli delle maglie degli edifici lanciavano le auto in aria |
 | Ammaccature nello shader, sei per auto | La carrozzeria rientra nel punto toccato senza copiare le maglie, che hanno oltre 100.000 triangoli e sono in comune |
 
+## Da Minusio a Sonogno (0.2.7)
+
+| Scelta | Perché |
+|---|---|
+| Un solo mondo con le coordinate della città; fuori dal riquadro di Locarno i tasselli da 250 m si caricano attorno a chi gioca (`src/world/region`) | 34 km di strada non stanno in memoria. Stesso motore, stessi materiali, stessa fisica: la città non è stata rifatta |
+| 578 tasselli dettagliati lungo strade e paesi, 308 riquadri di paesaggio a tre distanze | Si cammina e si guida sul rilievo a 1 m; le montagne attorno bastano a 5, 25 e 100 m |
+| Un file `.pak` per tassello: intestazione JSON, dati compressi, immagini; letto e trasformato in maglie fuori dal filo principale | Una sola richiesta per tassello e nessuno scatto mentre si guida |
+| La pipeline riusa i moduli della città, un chilometro alla volta (`BLOCCO`) | Un solo modo di fare strade, edifici e arredo. `regione/opere.py` aggiunge ciò che in città non serviva: ponti, gallerie, diga, muri, guardrail |
+| Terreno forato solo agli imbocchi delle gallerie | Un rilievo a griglia non ha cavità: dove la galleria lo taglia si tolgono celle da 1 m e la fisica passa a triangoli solo lì |
+| Quota delle strade da swissTLM3D, raccordata al rilievo entro 2,5 m | Il modello del terreno sotto ponti e gallerie non è la strada |
+| Scarpate davanti agli imbocchi scavate fuori dalla carreggiata | A 1 m la parete rocciosa entrava nella strada e chiudeva mezza galleria |
+| Alberi solidi solo entro 45 m, tasselli solidi entro 260 m | Nella valle ci sono centinaia di migliaia di alberi |
+| Lontano le chiome alzano il terreno, schiacciate oltre i 12 m | Il bosco ha volume senza disegnare gli alberi; a misura piena i margini sembravano pareti |
+| Sulle pareti ripide niente foto: colore medio e trama proiettata di lato | Una foto presa dall'alto si stira in strisce verticali |
+| Luce dei lampioni fuori città in una finestra di 512 m che segue chi gioca | La mappa unica della città non si può allargare a tutta la valle |
+| Galleria autostradale Mappo–Morettina costruita ma sbarrata | È lunga più di 5 km e il suo interno non aggiunge nulla; così l'imbocco vero si vede e non porta fuori dal mondo |
+| Chi finisce nel lago o nel bacino torna all'ultimo punto asciutto | Fuori città le rive sono lunghe e non hanno recinzioni |
+| Pedoni nei paesi dalla stessa rete della città, calcolata a parte, solo fra le case e in numero proporzionato agli edifici | I paesi vuoti sembravano finti. Traffico, ciclisti e autobus restano in città: un traffico semplice si incastrerebbe sulla strada a una corsia e mezza della valle |
+| Cartelli di località (`cartelli.py`): dove OSM li segna la posizione è vera, altrove è dedotta | Aiutano a capire dove si è arrivati |
+| Tolti `surroundings` e `horizon` | Erano lo sfondo finto della città: ora c'è il territorio vero |
+
+Controlli: `tests/valle.test.ts` verifica paesi, rete stradale unica, giunzioni fra tasselli, gradini sulle strade principali, fiume in discesa, diga, ponte e basi delle case. `tools/viaggio.mjs` guida davvero da Locarno a Sonogno.
+
 ## Controllo dell'allineamento
 
 - LiDAR a terra meno swissALTI3D (2705-1113, 20.000 punti): mediana +0,3 cm; 80% entro −2,5 / +3,0 cm.
