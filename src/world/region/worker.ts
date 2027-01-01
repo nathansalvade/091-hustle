@@ -1,15 +1,18 @@
 import { grid, pierced, river, SIZE, SPAN, type Flow, type Grid } from './grids';
 import { read, undelta, type Pack } from './pack';
+import { footprint, type Glow, lampMap, type Plan, skyMap } from '../lampmap';
 
 /** Cio' che il gioco chiede: un tassello dettagliato, la sua maglia da vicino, un riquadro di paesaggio. */
 export type Ask =
   | { id: number; kind: 'tassello'; url: string; ix: number; iz: number; still: number }
   | { id: number; kind: 'vicino'; ix: number; iz: number; h: Uint16Array; base: number; holes: Uint16Array | null }
+  | { id: number; kind: 'luci'; plan: Plan; glows: Glow[]; prints: [number, number][][]; crowns: { x: number; z: number; r: number }[]; /** quote ogni 4 m */ level: Float32Array; base: number; tall: number }
   | { id: number; kind: 'paesaggio'; url: string; x: number; z: number; side: number; step: number; skirt: number };
 export interface TileData { pack: Pack; h: Uint16Array; level: Uint16Array | null; far: Grid; flow: Flow | null }
 export interface NearData { grid: Grid; idx: Uint32Array | null }
 export interface LandData { pack: Pack; h: Uint16Array; grid: Grid }
-export type Answer = { id: number; error: string } | { id: number; data: TileData | NearData | LandData };
+export interface LightData { light: Uint8Array; sky: Uint8Array }
+export type Answer = { id: number; error: string } | { id: number; data: TileData | NearData | LandData | LightData };
 
 const post = (m: Answer, move: Transferable[]) => (self as unknown as { postMessage(m: Answer, t: Transferable[]): void }).postMessage(m, move);
 const buffers = (...g: (Grid | Flow | null)[]) => g.flatMap((k) => (k ? Object.values(k).filter((a): a is Float32Array => ArrayBuffer.isView(a)).map((a) => a.buffer) : []));
@@ -19,6 +22,11 @@ async function answer(q: Ask) {
   if (q.kind === 'vicino') {
     const y = (i: number, j: number) => q.h[(j + 1) * SPAN + i + 1] / 100 + q.base, g = grid(SIZE, 1, 4, q.ix * SIZE, -(q.iz + 1) * SIZE, y, null), idx = q.holes && pierced(q.holes);
     post({ id: q.id, data: { grid: g, idx } }, [...buffers(g), ...(idx ? [idx.buffer] : [])]);
+    return;
+  }
+  if (q.kind === 'luci') {
+    const { plan, base, tall } = q, solid = footprint(plan, q.prints), n = Math.ceil(plan.w / 4) + 1, light = lampMap(plan, q.glows, solid, base, tall), sky = skyMap(plan, solid, q.crowns, (x, z) => q.level[Math.round((z - plan.z0) / 4) * n + Math.round((x - plan.x0) / 4)], base, tall);
+    post({ id: q.id, data: { light, sky } }, [light.buffer, sky.buffer]);
     return;
   }
   const pack = await read(q.url), { data, meta } = pack;

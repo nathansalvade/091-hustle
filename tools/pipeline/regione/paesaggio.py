@@ -5,9 +5,13 @@
 2: riquadri da 16 km, nodi ogni 100 m, foto a 16 m
 Uso: python paesaggio.py foto|monti|vicino [km]      (`vicino` va dopo `opere.py`: ai bordi usa il terreno finale)
 """
+import io
+import json
 import pickle
 import sys
-from concurrent.futures import ProcessPoolExecutor
+import time
+import urllib.request
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,7 +25,6 @@ from rasterio.transform import from_origin
 from scipy import ndimage as ndi
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-import fetch_horizon as F  # noqa: E402
 from common import CFG, OE, ON, RAW, TILE  # noqa: E402
 from piano import coarse  # noqa: E402
 
@@ -33,10 +36,26 @@ CITY = CFG["area"]
 WOODS = 340  # fin dove si piantano alberi oltre i tasselli dettagliati
 
 
+def wms_tile(args):
+    """Un riquadro di SWISSIMAGE dal servizio WMS di swisstopo."""
+    e0, n0, e1, n1, px = args
+    u = ("https://wms.geo.admin.ch/?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=ch.swisstopo.swissimage"
+         f"&STYLES=&CRS=EPSG:2056&BBOX={e0},{n0},{e1},{n1}&WIDTH={px}&HEIGHT={px}&FORMAT=image/jpeg")
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "091-hustle-pipeline"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return Image.open(io.BytesIO(r.read())).convert("RGB")
+        except OSError as e:
+            err = e
+            time.sleep(2 * attempt + 1)
+    raise SystemExit(f"WMS non raggiungibile ({err}). Scarica a mano: {u}")
+
+
 def photo(job):
     b, px, dest = job
     if not dest.exists():
-        F.wms_tile((*b, px)).save(dest, quality=92)
+        wms_tile((*b, px)).save(dest, quality=92)
 
 
 def photos():
@@ -45,7 +64,6 @@ def photos():
     jobs = [((e, n, e + 1000, n + 1000), 768, d / f"0_{e}_{n}.jpg") for e, n in coarse()]
     jobs += [((e, n, e + 4000, n + 4000), 1024, d / f"1_{e}_{n}.jpg") for e in range(MID["eMin"], MID["eMax"], 4000) for n in range(MID["nMin"], MID["nMax"], 4000)]
     jobs += [((e, n, e + 16000, n + 16000), 1024, d / f"2_{e}_{n}.jpg") for e in range(FAR["eMin"], FAR["eMax"], 16000) for n in range(FAR["nMin"], FAR["nMax"], 16000)]
-    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(6) as ex:
         list(ex.map(photo, jobs))
     print("foto", len(jobs))
@@ -63,8 +81,6 @@ def mountains():
         f = OUT / f"regio{lv}.npy"
         if not f.exists():
             item = CFG["sources"]["swissaltiregio"]["item"]
-            import json
-            import urllib.request
             href = next(iter(json.load(urllib.request.urlopen(f"https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swissaltiregio/items/{item}", timeout=60))["assets"].values()))["href"]
             with rasterio.open(href) as d:
                 w = rasterio.windows.from_bounds(b["eMin"] - step * 1.5, b["nMin"] - step * 1.5, b["eMax"] + step * 1.5, b["nMax"] + step * 1.5, d.transform)
@@ -204,7 +220,6 @@ if __name__ == "__main__":
     elif what == "monti":
         mountains()
     else:
-        import json
         fine = [((a - OE) // TILE, (b - ON) // TILE) for a, b in json.loads((RAW / "tasselli.json").read_text())]
         todo = [(e, n, fine) for e, n in coarse() if len(sys.argv) < 3 or f"{e // 1000}-{n // 1000}" in sys.argv[2:]]
         with ProcessPoolExecutor(4) as ex:

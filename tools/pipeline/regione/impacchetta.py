@@ -156,6 +156,17 @@ def tile(t):
         q = s["q"] - [bx, bn + TILE]
         q[..., 1] *= -1
         m = ((q.mean(1) >= 0) & (q.mean(1) < TILE)).all(1)
+        # le strisce si posano sul terreno: niente dove c'e' un foro di galleria o dove passerebbero da un piano all'altro
+        t_ = np.linspace(0, 1, 9)[:, None, None]
+        along = np.linalg.norm(q[:, 1] - q[:, 0], axis=1) > np.linalg.norm(q[:, 2] - q[:, 1], axis=1)
+        a_, b_ = np.where(along[:, None], (q[:, 0] + q[:, 3]) / 2, (q[:, 0] + q[:, 1]) / 2), np.where(along[:, None], (q[:, 1] + q[:, 2]) / 2, (q[:, 3] + q[:, 2]) / 2)
+        line = np.concatenate([a_ + (b_ - a_) * t_, q.transpose(1, 0, 2)])
+        cell = np.clip(np.floor(line).astype(int) + 1, 0, TILE + 2)
+        node = np.clip(np.round(line).astype(int) + 1, 0, TILE + 2)
+        step = np.abs(np.diff(h[node[:9, :, 1], node[:9, :, 0]], axis=0)).max(0)
+        open_ = np.zeros((TILE + 3, TILE + 3), bool)
+        open_[np.asarray(w["fori"], int) // TILE + 1, np.asarray(w["fori"], int) % TILE + 1] = True
+        m &= (step < 0.45) & ~open_[cell[..., 1], cell[..., 0]].any(0)
         if m.any():
             k.add("segni", np.round(q[m] * 100).astype("<i2").ravel())
             k.add("segni_tipo", s["c"][m].astype("u1"))
@@ -194,7 +205,10 @@ CLEAR = {}
 def clear_init():
     o = json.loads((RAW / "opere" / "opere.json").read_text())
     line = lambda d: shapely.LineString([(p[0], p[2]) for p in d["p"]])
-    CLEAR["area"] = shapely.union_all([line(d).buffer(d["w"] / 2 + 1.6) for d in o["ponti"]] + [line(d).buffer(0.1) for d in o["gallerie"]])
+    CLEAR["area"] = shapely.union_all([line(d).buffer(d["w"] / 2 + 1.6) for d in o["ponti"]] + [line(d).buffer(0.1) for d in o["gallerie"]] + [
+        # davanti agli imbocchi la carreggiata resta libera
+        shapely.LineString([(a[0], a[2]), (a[0] + (a[0] - b[0]) * 6, a[2] + (a[2] - b[2]) * 6)]).buffer(d["w"] + 0.8) for d in o["gallerie"] for a, b in ((d["p"][0], d["p"][1]), (d["p"][-1], d["p"][-2]))] + [
+        shapely.LineString(d["p"]).buffer(max(0.8, d["w"] / 2 - 0.2), cap_style="flat") for d in o["carreggiate"]])
     shapely.prepare(CLEAR["area"])
 
 
@@ -241,6 +255,34 @@ def land(f):
     return int(lv), e - OE, n - ON
 
 
+def relief(tlm, x0, y0, x1, y1, step=22):
+    """Sfondo della mappa: rilievo ombreggiato dal modello a 25 m, con bosco e roccia di swissTLM3D."""
+    from rasterio.features import rasterize
+    from rasterio.transform import from_origin
+    w, h = (x1 - x0) // step, (y1 - y0) // step
+    z = np.zeros((h, w), np.float32)
+    E, N = np.meshgrid(x0 + (np.arange(w) + 0.5) * step, y1 - (np.arange(h) + 0.5) * step)
+    for lv, side, res in ((2, 16000, 100), (1, 4000, 25)):
+        for f in (RAW / "paesaggio").glob(f"{lv}_*.pkl"):
+            _, e, n = f.stem.split("_")
+            e, n, a = int(e), int(n), pickle.load(open(f, "rb"))["h"][1:-1, 1:-1]
+            m = (E >= e) & (E < e + side) & (N > n) & (N <= n + side)
+            if m.any():
+                z[m] = ndi.map_coordinates(a, [(n + side - N[m]) / res, (E[m] - e) / res], order=3, mode="nearest")
+        # fra un nodo e l'altro la pendenza e' costante: si sfuma, o l'ombra farebbe i quadretti
+        z = ndi.gaussian_filter(z, res / step * 0.75)
+    gy, gx = np.gradient(z, step)
+    light = (gx * 0.55 + -gy * -0.55 + 0.9) / np.sqrt(1 + gx * gx + gy * gy)
+    burn = lambda kinds: ndi.gaussian_filter(rasterize([(g, 1) for g, a in tlm["TLM_BODENBEDECKUNG"] if a["OBJEKTART"] in kinds] or [(shapely.box(0, 0, 1, 1), 1)], (h, w), transform=from_origin(x0, y1, step, step), dtype="uint8").astype(np.float32), 0.7)[..., None]
+    c = np.array([223, 227, 210], np.float32) * np.ones((h, w, 1), np.float32)
+    for kinds, tone in (((12, 13, 6), (190, 208, 172)), ((1, 2, 3, 4, 7, 8), (208, 203, 193))):
+        m = burn(kinds)
+        c = c * (1 - m) + np.array(tone, np.float32) * m
+    c = c * np.clip(0.42 + 0.62 * light, 0.45, 1.12)[..., None]
+    Image.fromarray(np.clip(c, 0, 255).astype(np.uint8)).save(DEST / "mappa.webp", quality=82, method=6)
+    return [x0 - OE, ON - y1, x1 - x0, y1 - y0]
+
+
 def vectors(tiles, lands):
     """Indice dei file e disegno della mappa: vie, luoghi, acque, sagome."""
     from streets import RANK
@@ -267,7 +309,7 @@ def vectors(tiles, lands):
     roads.sort(key=lambda r: RANK.get(r[0], 0))
     tlm = pickle.load(open(RAW / "tlm.pkl", "rb"))
     ring = lambda g, tol: [np.round(np.column_stack([np.array(q.exterior.simplify(tol).coords)[:, 0] - OE, ON - np.array(q.exterior.simplify(tol).coords)[:, 1]]) * 2).astype(int).ravel().tolist() for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > 60]
-    window = shapely.box(2697000, 1109000, 2716000, 1139000)
+    window = shapely.box(2682000, 1100000, 2730000, 1140000)
     lakes = [r for g, a in tlm["TLM_BODENBEDECKUNG"] if a["OBJEKTART"] == 10 for r in ring(shapely.force_2d(g).intersection(window), 1.5)]
     rivers = [r for g, a in tlm["TLM_BODENBEDECKUNG"] if a["OBJEKTART"] == 5 and g.intersects(zone) for r in ring(shapely.force_2d(g).intersection(zone), 1.0)]
     basin = next(shapely.force_2d(g) for g, a in tlm["TLM_BODENBEDECKUNG"] if a["OBJEKTART"] == 10 and g.area > 1e6 and g.centroid.y > 1116000)
@@ -289,7 +331,9 @@ def vectors(tiles, lands):
     dump = lambda name, d: (DEST / name).write_text(json.dumps(d, separators=(",", ":"), ensure_ascii=False))
     dump("indice.json", {"tasselli": tiles, "paesaggio": lands, "gallerie": o["gallerie"], "ponti": [[d["p"][0][0], d["p"][0][2], d["p"][-1][0], d["p"][-1][2], d["w"]] for d in o["ponti"]], "luoghi": places,
                          "bacino": {"y": round(455.1 - OH, 2), "p": np.round(np.column_stack([v[:, 0] - OE, ON - v[:, 1]]), 1).ravel().tolist(), "i": idx.ravel().tolist()}})
-    dump("mappa.json", {"vie": roads, "ferrovia": rails, "laghi": lakes, "fiumi": rivers, "case": [[*k, v] for k, v in foot.items()]})
+    e, n = np.array([OE + t[0] * TILE for t in tiles]), np.array([ON + t[1] * TILE for t in tiles])
+    area = [int(e.min()) - 500 - OE, ON - int(n.max()) - 750, int(np.ptp(e)) + 1250, int(np.ptp(n)) + 1250]
+    dump("mappa.json", {"area": area, "sfondo": relief(tlm, 2682000, 1100000, 2730000, 1140000), "vie": roads, "ferrovia": rails, "laghi": lakes, "fiumi": rivers, "case": [[*k, v] for k, v in foot.items()]})
     print("vie", len(roads), "laghi", len(lakes), "fiumi", len(rivers), "bacino", len(idx), "triangoli")
 
 

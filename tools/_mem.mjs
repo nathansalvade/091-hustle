@@ -1,0 +1,11 @@
+import { createRequire } from 'node:module'; import { preview } from 'vite'; import { execSync } from 'node:child_process';
+const { chromium } = createRequire(import.meta.url)('playwright'); const root = process.argv[2] ?? '.';
+const server = await preview({ root, preview: { port: 0, open: false }, logLevel: 'error' });
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist','--enable-precise-memory-info','--js-flags=--expose-gc'] });
+const p = await b.newPage({ viewport: { width: 640, height: 360 } }); p.on('pageerror', e => console.log('ERR', e.message));
+const cdp = await b.newBrowserCDPSession();
+const mem = async (n) => { const pr = (await cdp.send('SystemInfo.getProcessInfo')).processInfo; const o = {}; for (const q of pr) if (q.type !== 'browser') { const st = execSync(`grep -E 'VmRSS|RssShmem|RssAnon' /proc/${q.id}/status`).toString().match(/\d+/g).map(v => Math.round(v/1024)); o[q.type] = st.join('/'); } const m = await p.evaluate(() => { globalThis.gc?.(); const m = performance.memory; return [m.usedJSHeapSize, m.totalJSHeapSize].map(v => Math.round(v/1048576)); }); console.log(n, 'heap', m.join('/'), JSON.stringify(o)); };
+await p.goto(server.resolvedUrls.local[0]+'?manuale=1'); await mem('subito'); await p.waitForFunction(() => document.documentElement.dataset.pronto, null, {timeout:90000}); await mem('pronto'); await p.click('#play');
+await p.evaluate(() => { const g=window.__gioco; g.advance(0.1); g.draw(); }); await mem('gioco');
+await new Promise(r=>setTimeout(r,8000)); await mem('dopo 8 s');
+await b.close(); await server.close(); process.exit(0);

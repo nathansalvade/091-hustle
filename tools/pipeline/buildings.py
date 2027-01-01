@@ -679,20 +679,15 @@ def settle(blds, wins):
 def main():
     sc = Scene()
     ids = {(ix, iz) for ix, iz, _, _ in tiles()}
-    blds, outside = [], []
+    blds = []
     for k in range(len(sc.recs)):
         b = sc.analyse(k)
         t = (int((b["c"][0] - OE) // TILE), int((b["c"][1] - ON) // TILE))
         if t not in ids:
-            # la fascia attorno all'area va nello sfondo, altrimenti resterebbe un anello senza case
-            r = sc.recs[k]
-            if len(r["roof"]):
-                outside.append((np.array(r["roof"], np.float64), np.array(r["wall"], np.float64).reshape(-1, 3, 3)))
             continue
         b["tile_id"] = t
         b["planes"] = planes(b["rec"], b["fp"], sc.raster)
         blds.append(b)
-    pickle.dump(outside, open(CACHE / "ring.pkl", "wb"))
     # le cornici stanno a parte: si vedono ma non fermano nessuno
     walls, roofs, trim, wins = ({t: v() for t in ids} for v in (Mesh, Mesh, Mesh, list))
     segs, allp = arcades(sc, blds)

@@ -60,6 +60,7 @@ for (const n of names.length ? names : Object.keys(VIEWS)) {
     g.hour = v.h;
     g.draw();
     while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60));
+    for (let i = 0; i < 60; i++) { g.region.update(new V(v.e[0], 0, v.e[2])); await new Promise((r) => setTimeout(r, 6)); } // la mappa delle luci arriva da un altro filo
     const t = performance.now();
     g.draw();
     return { ms: Math.round(performance.now() - t), calls: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplight, type Glow } from '../lamplight';
 import type { Physics, RAPIER } from '../../game/physics';
 import type { Buildings } from '../buildings';
 import { json } from '../data';
@@ -31,6 +32,8 @@ const FIRM = 260;
 const CITY = 1100;
 /** Alberi solidi solo attorno a chi gioca. */
 const TRUNKS = 45;
+/** Lato della mappa delle luci fuori citta', in metri. */
+const WINDOW = 512;
 
 /**
  * Il territorio oltre Locarno: Minusio, Tenero, Gordola e la Valle Verzasca fino a Sonogno, nello stesso mondo e con le stesse
@@ -62,7 +65,7 @@ export class Region {
     const fine = new THREE.Group(); fine.name = 'tasselli';
     for (const [ix, iz] of index.tasselli) { const p = new Plot(ix, iz, this.kit, fine, (q, on) => { this.land.cover(0, q.x, q.z, on); this.onChange(q, on); }); this.plots.set(p.key, p); }
     this.land = new Landscape(index.paesaggio, this.kit.pool, this.jobs, k.detail, k.trees, stand, k.buildings.distant());
-    this.land.tiles = (x, z) => { let bits = 0; for (let i = 0; i < 16; i++) { const px = x + (i % 4) * SIZE, pz = z + Math.floor(i / 4) * SIZE; if (this.plots.get(this.key(px + 1, pz + 1))?.state === 'pronto' || (this.town && this.inCity(px + 1, pz + 1))) bits |= 1 << i; } return bits; };
+    this.land.tiles = (x, z) => { let bits = 0; for (let i = 0; i < 16; i++) { const px = x + (i % 4) * SIZE, pz = z + Math.floor(i / 4) * SIZE; if (this.plots.get(this.key(px + 1, pz + 1))?.covers || (this.town && this.inCity(px + 1, pz + 1))) bits |= 1 << i; } return bits; };
     k.heights.coarse = (x, z) => this.land.at(x, z);
     // il lago di Vogorno, dietro la diga: una superficie sola
     const g = new THREE.BufferGeometry(), n = b.p.length / 2, pos = new Float32Array(n * 3), up = new Float32Array(n * 3);
@@ -99,6 +102,7 @@ export class Region {
   /** Mostra subito cio' che serve attorno a un punto; `quick` lascia piu' tempo ai lavori, quando si parte o si cambia veduta. */
   update(p: THREE.Vector3, quick = false) {
     this.jobs.tick(quick ? 24 : 4);
+    if (++this.beat % 20 === 0 && !this.jobs.length) this.lights(p.x, p.z);
     if (Math.hypot(this.last.x - p.x, this.last.y - p.z) < 6 && !this.waiting) return;
     this.last.set(p.x, p.z); this.waiting = false;
     const { plots, ground, small } = this.range, { x, z } = p;
@@ -118,7 +122,33 @@ export class Region {
     this.outskirts(x, z);
     if (Math.hypot(this.rooted.x - x, this.rooted.y - z) > 10) this.root(x, z);
   }
-  private waiting = false;
+  private waiting = false; private beat = 0;
+
+  // --- luci ---
+  /** Sagome degli edifici, lampioni e vetrine della citta': servono sul confine, dove la finestra li comprende. */
+  surroundings: { homes: (x: number, z: number) => [number, number][][]; lamps: readonly THREE.Vector3[]; shops: readonly Glow[] } = { homes: () => [], lamps: [], shops: [] };
+  private lit = 'citta'; private baking = false;
+  /** La mappa delle luci segue chi gioca: in citta' e' quella intera, fuori una finestra di 512 m rifatta ogni 64. */
+  private lights(x: number, z: number) {
+    const c = this.city, m = 130, home = x > c.x0 + m && x < c.x1 - m && z > c.z0 + m && z < c.z1 - m, step = 64, cx = Math.round(x / step) * step, cz = Math.round(z / step) * step;
+    const want = home ? 'citta' : `${cx}:${cz}:${this.ready.reduce((n, p) => n + (p.gap(cx, cz) < WINDOW / 2 ? 1 + p.lamps.length : 0), 0)}`;
+    if (want === this.lit || this.baking || !lamplight.town) return;
+    if (home) { this.lit = want; lamplight.show(lamplight.town); return; }
+    this.baking = true;
+    const half = WINDOW / 2, plan = { x0: cx - half, z0: cz - half, w: WINDOW, h: WINDOW }, near = (q: { x: number; z: number }) => Math.abs(q.x - cx) < half + 30 && Math.abs(q.z - cz) < half + 30, glows: Glow[] = [];
+    const heights = this.kit.heights, floor = (px: number, pz: number) => heights.at(px, pz) ?? this.land.at(px, pz) ?? 0;
+    for (const l of [...this.surroundings.lamps, ...this.ready.flatMap((p) => p.lamps)]) if (near(l)) glows.push({ x: l.x, y: l.y, z: l.z, ground: Math.min(l.y - 2, floor(l.x, l.z)), power: 125, reach: 30 });
+    glows.push(...[...this.surroundings.shops, ...this.ready.flatMap((p) => p.shops)].filter(near));
+    const prints: [number, number][][] = []; for (let i = plan.x0; i < plan.x0 + WINDOW + SIZE; i += SIZE) for (let j = plan.z0; j < plan.z0 + WINDOW + SIZE; j += SIZE) prints.push(...this.surroundings.homes(i, j));
+    const n = WINDOW / 4 + 1, level = new Float32Array(n * n); for (let k = 0; k < n * n; k++) level[k] = floor(plan.x0 + (k % n) * 4, plan.z0 + Math.floor(k / n) * 4);
+    // il fondo scala segue le lampade: dove non ce ne sono, vale la quota di chi gioca
+    const ys = glows.length ? glows.map((q) => q.ground) : [floor(x, z)], base = Math.floor(ys.reduce((a, b) => Math.min(a, b)) - 12), tall = Math.max(80, Math.ceil(ys.reduce((a, b) => Math.max(a, b)) + 22 - base));
+    const crowns = [...this.kit.trees.around(cx, cz, half)].map((t) => ({ x: t.x, z: t.z, r: t.r }));
+    this.kit.pool.ask('luci', { plan, glows, prints, crowns, level, base, tall }).then((d) => { this.lit = want; lamplight.show({ plan, light: d.light, sky: d.sky, base, tall }); }, (e: unknown) => { console.error(e); this.lit = want; }).finally(() => { this.baking = false; });
+  }
+
+  /** Quanto si sente il fiume, da 0 a 1: vicinanza e forza della corrente. */
+  rush(x: number, z: number) { let best = 0; for (const p of this.plots.values()) if (p.state === 'pronto' && p.gap(x, z) < 120) best = Math.max(best, p.rush(x, z)); return best; }
 
   /** Attorno ai tasselli dettagliati si cammina sul rilievo da 5 m; dove finisce il mondo c'e' una parete. */
   private outskirts(x: number, z: number) {

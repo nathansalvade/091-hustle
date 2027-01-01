@@ -360,6 +360,8 @@ class Opere:
     def galleria(self, kind, way, line, closed=False):
         rail = kind == "rail"
         w = self.width(line, kind, way["g"]) if not rail else 4.4
+        if closed and way["g"].get("oneway") == "yes":
+            w = min(w, 4.5)
         p, _ = resample(np.array(line.coords)[:, :2], 1.0)
         if len(p) < 6:
             return
@@ -416,21 +418,25 @@ class Opere:
         gallery = way["g"].get("tunnel") == "avalanche_protector"
         def mouth(order):
             for i in order:
-                if cover[i] > 2 or side3[i] > 5 or gallery and in0 <= i <= in1:
+                if cover[i] > 2 or side3[i] > 5 and cover[i] > 0.6 or gallery and in0 <= i <= in1:
                     return i
             return order[-1]
-        m0, m1 = mouth(range(in0 - 8, in0 + 14)) - 2, mouth(range(in1 + 8, in1 - 14, -1)) + 2
+        m0, m1 = mouth(range(in0 - 2, in0 + 14)) - 2, mouth(range(in1 + 2, in1 - 14, -1)) + 2
         # accanto a un ponte la galleria comincia al filo dell'impalcato
         m0, m1 = in0 if decks[0] is not None else m0, in1 if decks[1] is not None else m1
         if m1 - m0 < 5:
             return
         m0, m1 = max(1, m0), min(len(p) - 2, m1)
+        if not rail:
+            for sl, deck in ((slice(max(0, m0 - 14), m0 + 1), decks[0]), (slice(m1, min(len(p), m1 + 15)), decks[1])):
+                if deck is None and sl.stop - sl.start > 2:
+                    self.trincea(p[sl], self.manto(G[sl], z[sl], deck is decks[1] and sl.start == m1), w / 2 + 0.8)
         p, z, G = p[m0:m1 + 1], z[m0:m1 + 1], G[m0:m1 + 1]
         # il piano parte esattamente dal manto fuori, e raggiunge la sua quota in 25 m
         for i, o, deck in ((0, -1, decks[0]), (-1, 1, decks[1])):
             q = p[i] + (p[i] - p[1 if i == 0 else -2]) * np.arange(1, 4)[:, None]
             g = np.nanmedian(self.su.z(*q.T)) if deck is None else np.nan
-            if not np.isnan(g) and abs(g - z[i]) < 2.5:
+            if not np.isnan(g) and abs(g - z[i]) < 4:
                 far = np.arange(len(p)) if i == 0 else np.arange(len(p))[::-1]
                 z = z + (g - z[i]) * np.clip(1 - far / min(25, len(p) - 1), 0, 1)
         full = len(p)
@@ -476,6 +482,11 @@ class Opere:
                 c.box(p[3] + n[3] * i, n[3], (0.95, 0.28), z[3] - 0.1, z[3] + 0.95, (196, 190, 180, TRIM))
         for i, sgn in ends:
             self.imbocco(p, z, i, sgn, ring, hw, top, rail or p[i, 1] > VALLEY)
+            if (decks[0] if i == 0 else decks[1]) is None and not rail:
+                # soglia: i fori del terreno sono a celle da un metro, questa lastra chiude la fessura
+                d = p[i] - p[1 if i == 0 else -2]
+                q = np.array([p[i] + d * 3, p[i]]) if i == 0 else np.array([p[i], p[i] + d * 3])
+                self.at(p[i], "tubi").loft(side(q, np.full(2, z[i] - 0.05), -hw - 0.8), side(q, np.full(2, z[i] - 0.05), hw + 0.8), (96 * 0.85, 96 * 0.85, 98 * 0.85, 0))
         # involucro in vista dove il monte non copre ancora la volta
         cas = hw + 1.5
         bare = np.nan_to_num(self.ground3(p, cas), nan=1e4).min(0) < z + top + 1.2
@@ -492,10 +503,22 @@ class Opere:
         # fori nel terreno dove taglierebbe il vano
         tree2 = cKDTree(p)
         lo, hi = p.min(0) - hw - 2, p.max(0) + hw + 2
+
+        def lintel(E, N, a):
+            """Sull'imbocco la scarpata sale di colpo oltre la volta: cosi' il bordo dei fori resta dietro il fronte."""
+            dist, i = tree2.query(np.column_stack([E.ravel(), N.ravel()]))
+            dist, i = dist.reshape(E.shape), i.reshape(E.shape)
+            near = (i < 4) if closed else (i < 4) | (i > len(p) - 5)
+            return np.where(near & (i > 0) & (i < len(p) - 1) & (dist < hw + 1.6) & (a > z[i] + top * 0.4), np.maximum(a, z[i] + top + 0.9), a)
+        if not rail:
+            self.su.patch((*lo, *hi), lintel)
         E, N = np.meshgrid(np.arange(np.floor(lo[0]), np.ceil(hi[0])) + 0.5, np.arange(np.floor(lo[1]), np.ceil(hi[1])) + 0.5)
         E, N = E.ravel(), N.ravel()
         dist, k = tree2.query(np.column_stack([E, N]))
-        m = dist < hw + 0.75
+        # davanti all'imbocco il terreno resta
+        q = np.column_stack([E, N])
+        ahead = ((q - p[0]) @ (p[0] - p[1]) > 0.3) & (k == 0) | ((q - p[-1]) @ (p[-1] - p[-2]) > 0.3) & (k == len(p) - 1)
+        m = (dist < hw + 0.75) & ~ahead
         E, N, k = E[m], N[m], k[m]
         c = np.stack([self.su.z(E + a_, N + b_) for a_, b_ in ((-.49, -.49), (.49, -.49), (-.49, .49), (.49, .49))])
         cut = ~np.isnan(c).any(0) & (c.max(0) > z[k] + np.where((k > 0) & (k < len(p) - 1), -1.0, 0.25)) & (c.min(0) < z[k] + top + 0.5)
@@ -504,6 +527,26 @@ class Opere:
             if t not in self.su.fixed:
                 self.holes[t].add((int(e - OE - t[0] * TILE), int((t[1] + 1) * TILE - (n - ON))))
         print("galleria", way["id"], way["g"].get("name"), full, "m, pendenza massima %.2f," % np.abs(np.gradient(z)).max(), "fori", int(cut.sum()), "chiusa" if closed else "", flush=True)
+
+    @staticmethod
+    def manto(g, z, out):
+        """Quota della strada davanti a un imbocco: parte dal terreno lontano e segue la pendenza di swissTLM3D, scostandosene poco."""
+        g, z = (g[::-1], z[::-1]) if out else (g, z)
+        r = np.empty(len(z))
+        r[0] = np.median(g[:4]) if np.isfinite(g[:4]).all() and abs(np.median(g[:4]) - z[0]) < 4 else z[0]
+        for i in range(1, len(z)):
+            r[i] = np.clip(g[i] if np.isfinite(g[i]) else z[i], r[i - 1] + np.clip(z[i] - z[i - 1], -0.15, 0.15) - 0.05, r[i - 1] + np.clip(z[i] - z[i - 1], -0.15, 0.15) + 0.05)
+        return r[::-1] if out else r
+
+    def trincea(self, p, z, half):
+        """Davanti a un imbocco la scarpata non invade la carreggiata."""
+        tree = cKDTree(p)
+
+        def dig(E, N, a):
+            dist, i = tree.query(np.column_stack([E.ravel(), N.ravel()]))
+            dist, i = dist.reshape(E.shape), i.reshape(E.shape)
+            return np.where((dist < half + 6) & (a > z[i] + 0.15), np.minimum(a, z[i] + np.maximum(dist - half, 0) * 2.4), a)
+        self.su.patch((*(p.min(0) - half - 7), *(p.max(0) + half + 7)), dig)
 
     def imbocco(self, p, z, i, sgn, ring, hw, top, stone):
         """Fronte dell'imbocco: un muro attorno al vano, con un cappello."""
@@ -752,17 +795,22 @@ class Opere:
         def tunnel(w):
             g = w["g"]
             return g.get("tunnel", "no") not in ("no", "building_passage", "culvert") and (w["k"] in CARS or w["k"] == "rail" and g.get("railway") == "rail") and not w["l"].intersects(shapely.box(2704250, 1113500, 2705750, 1114500).buffer(-5) if w["k"] != "trunk" else shapely.Point(0, 0))
-        for k, w, l in list(self.chains(tunnel)):
-            if k in ("trunk", "trunk_link"):
-                if l.length > 2000:
-                    self.galleria(k, w, l, closed=True)
-                    self.galleria(k, w, shapely.reverse(l), closed=True)
-                continue
-            self.galleria(k, w, l)
+        tubes = list(self.chains(tunnel))
+        motorway = [l for k, _, l in tubes if k in ("trunk", "trunk_link")]
+        for k, w, l in tubes:
+            # la galleria autostradale e i suoi rami non si percorrono: se ne fa solo l'imbocco, dai capi che escono all'aperto
+            others = [q for q in motorway if q is not l and q.distance(l) < 1.5]
+            if k in ("trunk", "trunk_link") and (l.length > 2000 or any(q.length > 2000 for q in others)):
+                for way in (l, shapely.reverse(l)):
+                    if all(q.distance(shapely.Point(way.coords[0])) > 1.5 for q in others):
+                        self.galleria(k, w, way, closed=True)
+            else:
+                self.galleria(k, w, l)
         self.binari()
         self.muri_osm()
         self.parapetti()
         self.massi()
+        self.su.stitch()  # il letto stradale puo' aver mosso i nodi sul confine con la citta'
         self.su.border()
 
     def save(self):
@@ -786,7 +834,8 @@ class Opere:
                         open(OUT / f"{t[0]}_{t[1]}.pkl", "wb"))
         L = lambda a: np.round(np.column_stack([a[:, 0] - OE, a[:, 2] - OH, ON - a[:, 1]]), 2).tolist()
         json.dump({"gallerie": [{"p": L(d["p"][:: 2] if len(d["p"]) % 2 else np.vstack([d["p"][::2], d["p"][-1:]])), "w": round(d["hw"], 2), "h": round(d["top"], 2)} for d in self.tubes],
-                   "ponti": [{"p": L(d["p"]), "w": round(d["w"], 2), "k": d["k"]} for d in self.decks]}, open(OUT / "opere.json", "w"))
+                   "ponti": [{"p": L(d["p"]), "w": round(d["w"], 2), "k": d["k"]} for d in self.decks],
+                   "carreggiate": [{"p": [[round(x - OE, 1), round(ON - y, 1)] for x, y in np.array(w["l"].coords)[:, :2]], "w": round(float(self.width(w["l"], w["k"], w["g"])), 1)} for w in self.car_lines]}, open(OUT / "opere.json", "w"))
         print("triangoli", dict(tris))
 
 

@@ -1,6 +1,6 @@
-import type { Answer, Ask, LandData, NearData, TileData } from './worker';
+import type { Answer, Ask, LandData, LightData, NearData, TileData } from './worker';
 
-type Data = { tassello: TileData; vicino: NearData; paesaggio: LandData };
+type Data = { tassello: TileData; vicino: NearData; paesaggio: LandData; luci: LightData };
 type Question<K extends keyof Data> = Omit<Extract<Ask, { kind: K }>, 'id' | 'kind'>;
 
 /** Aiutanti fuori dal filo principale: leggono, decomprimono e costruiscono le maglie mentre il gioco disegna. */

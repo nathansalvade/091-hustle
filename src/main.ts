@@ -44,7 +44,8 @@ import { Atlas } from './ui/atlas';
 import { Hud } from './ui/hud';
 import { Menu, type Settings } from './ui/menu';
 import { Dissolve, Tour, type View } from './ui/tour';
-import { distanceTo, Minimap, streetAt } from './ui/minimap';
+import { LandMap } from './ui/landmap';
+import { distanceTo, Minimap } from './ui/minimap';
 
 const QUALITY = {
   bassa: { range: { plots: 330, land: 1500, trees: 230, ground: 40, small: 130 }, ratio: 0.8, shadow: 1024, ground: 40, windows: 45, farWindows: 420, trees: [22, 110], parked: 130, people: 14, riders: 1, traffic: 5, animals: 0.4 },
@@ -137,6 +138,8 @@ async function main() {
   const lots = propsData.cars.filter(([x, , z]) => !taken(x, z) && propsData.stalls.every(([a, , b]) => Math.hypot(a - x, b - z) > 14));
   const parked = new Parked(ph, propsData.stalls, lots, height, slope, spots);
   await parked.show();
+  region.onChange = (p, on) => (on ? parked.add(p.key, p.stalls, p.lots) : parked.remove(p.key));
+  for (const p of region.ready) region.onChange(p, true);
   parked.group.name = 'sosta'; scene.add(parked.group);
   const standing = new Standing(ph, height, slope); standing.bikes(parked.empty()); await standing.show();
   // persone: la rete pedonale viene dalla mappa, gli aspetti si caricano mentre si gioca gia'
@@ -157,8 +160,9 @@ async function main() {
   player.place(START.x, height(START.x, START.z) + 0.1, START.z, START.yaw);
   ph.world.step(); traffic.survey(bus.routes.flatMap((r) => r.poses));
 
-  const minimap = new Minimap(meta, map, propsData, prints), atlas = new Atlas(hud.big, minimap), input = new Input(canvas);
-  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, heading: number | null = null, reach = 180, pivot: number | null = null, gap = BEAM, leap = 0, skip = 0, lens = 62, soil: Ground = 'pietra', green = 0, chime = Math.floor(START.hour), count = 0, span = 0;
+  const land = await step(LandMap.open(region.places), 0.02), minimap = new Minimap(meta, map, propsData, prints, land), atlas = new Atlas(hud.big, minimap), input = new Input(canvas);
+  region.surroundings = { homes: (x, z) => land.homesAt(x, z), lamps: props.lamps, shops: buildings.windows.shops };
+  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, river = 0, heading: number | null = null, reach = 180, pivot: number | null = null, gap = BEAM, leap = 0, skip = 0, lens = 62, soil: Ground = 'pietra', green = 0, chime = Math.floor(START.hour), count = 0, span = 0;
   const viewed = new THREE.Vector3(START.x, 0, START.z), town = [terrain.group, station.group, places];
   const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
@@ -181,11 +185,11 @@ async function main() {
   };
   /** Che cosa si calpesta, dalle vie della mappa, e quanto verde c'e' attorno. */
   const footing = (x: number, z: number): { ground: Ground; green: number } => {
-    let kind = '', best = Infinity; for (const r of map.roads) if (!r.u) { const d = distanceTo(r.p, x, z) - r.w / 2; if (d < best) { best = d; kind = r.k; } }
-    const lush = Math.min(1, trees.list.reduce((n, t) => n + +(Math.hypot(t.x - x, t.z - z) < 25), 0) / 12);
+    let kind = '', best = Infinity; for (const r of minimap.near(x, z)) if (!r.u) { const d = distanceTo(r.p, x, z) - r.w / 2; if (d < best) { best = d; kind = r.k; } }
+    const lush = Math.min(1, [...trees.around(x, z, 25)].length / 12);
     if (map.decks.some((d) => inside(d.o, x, z))) return { ground: 'legno', green: lush };
     if (covered(x, z) || taken(x, z) || best < 2.2) return { ground: ['path', 'track'].includes(kind) ? 'ghiaia' : ['pedestrian', 'living_street', 'steps'].includes(kind) || covered(x, z) || taken(x, z) ? 'pietra' : 'asfalto', green: lush };
-    return { ground: lush > 0.25 && !prints.some((p) => distanceTo(p, x, z) < 3) ? 'erba' : 'pietra', green: lush };
+    return { ground: lush > 0.25 && ![...prints, ...land.homesAt(x, z)].some((p) => distanceTo(p, x, z) < 3) ? 'erba' : 'pietra', green: lush };
   };
   const apply = (s: Settings) => {
     if (q !== QUALITY[s.quality]) pace.reset();
@@ -207,7 +211,7 @@ async function main() {
     playing = on; input.enabled = on; hud.show(on); sound.menu(!on); canvas.classList.toggle('sfocato', !on);
     if (on) { menu.close(); sound.start(); void capture(); return; }
     input.unlock(); showMap = false; hud.map(false); pausedAt = performance.now(); still = 1;
-    menu.pause(hour, streetAt(minimap.roads, focus.x, focus.z));
+    menu.pause(hour, minimap.street(focus.x, focus.z));
   };
   /** Torna all'apertura: la prossima partita ricomincia dalla stazione. */
   const goHome = () => {
@@ -392,13 +396,13 @@ async function main() {
     } else headlight.intensity = 0;
 
     streetTimer -= dt; edge -= dt; settle();
-    if (streetTimer < 0) { streetTimer = 0.4; ({ ground: soil, green } = footing(focus.x, focus.z)); street = streetAt(minimap.roads, focus.x, focus.z); shore = Math.min(...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
+    if (streetTimer < 0) { streetTimer = 0.4; ({ ground: soil, green } = footing(focus.x, focus.z)); street = minimap.street(focus.x, focus.z); river = region.rush(focus.x, focus.z); shore = Math.min(land.shore(focus.x, focus.z), ...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
     if (edge < 0) { edge = 0.5; if ([[12, 0], [-12, 0], [0, 12], [0, -12]].some(([dx, dz]) => !region.allowed(focus.x + dx, focus.z + dz))) { hud.note('Qui finisce il territorio esplorabile'); edge = 6; } }
     hud.text('street', street); hud.text('clock', `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`);
     const close = !car && (cars.some((c) => c.position.distanceTo(player.pos) < REACH) || !!parked.near(player.pos, REACH));
     hud.text('hint', close ? (input.padActive ? 'Y: sali in auto' : 'E: sali in auto') : ''); hud.dash(car && { kmh: car.speed * 3.6, max: Math.ceil(car.spec.vmax * 3.6 / 20) * 20, revs: car.revs, gear: car.gear });
     const near = crowd.walkers.reduce((n, w) => n + 1 / (1 + ((w.pos.x - focus.x) ** 2 + (w.pos.z - focus.z) ** 2) / 90), 0);
-    sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: car.skid, revs: car.revs, shifting: car.box.shifting, voice: car.spec.voice, cabin: first } : null, horn: act.horn, shore, night, people: Math.min(1, near / 5), green, passing: traffic.passing(eye, rest.set(Math.cos(yw), 0, -Math.sin(yw))), bus: { d: bus.position.distanceTo(eye), v: bus.speed, load: bus.effort, side: ((bus.position.x - eye.x) * Math.cos(yw) - (bus.position.z - eye.z) * Math.sin(yw)) / Math.max(1, bus.position.distanceTo(eye)) } });
+    sound.update(dt, { car: car ? { speed: car.speed, throttle: car.throttle, slip: car.skid, revs: car.revs, shifting: car.box.shifting, voice: car.spec.voice, cabin: first } : null, horn: act.horn, shore, night, river, up: eye.y - map.lakeY, people: Math.min(1, near / 5), green, passing: traffic.passing(eye, rest.set(Math.cos(yw), 0, -Math.sin(yw))), bus: { d: bus.position.distanceTo(eye), v: bus.speed, load: bus.effort, side: ((bus.position.x - eye.x) * Math.cos(yw) - (bus.position.z - eye.z) * Math.sin(yw)) / Math.max(1, bus.position.distanceTo(eye)) } });
     rest.set(0, 0, 0); horn = act.horn && car ? { x: car.position.x, z: car.position.z, yaw: car.yaw } : null;
     if (Math.floor(hour) !== chime) { chime = Math.floor(hour); if (chime > 6 && chime < 23) sound.bells(tolls(chime), Math.hypot(focus.x - TOWER.x, focus.z - TOWER.z)); }
   };
@@ -443,7 +447,7 @@ async function main() {
   // appiglio per i test automatici e gli screenshot di verifica
   Object.assign(window, { __gioco: {
     THREE, RAPIER, renderer, scene, camera, traffic, atlas, sound, player, cars, parked, standing, crowd, spai, bus, riders, fauna, alive, ph, input, trees, height, terrain, region, streets, buildings, view, tour, menu, eye: () => eye.clone(),
-    skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return streetAt(minimap.roads, focus.x, focus.z); },
+    skids, get car() { return car; }, get playing() { return playing; }, get hour() { return hour; }, set hour(h: number) { hour = h; }, get street() { return minimap.street(focus.x, focus.z); },
     advance: (s: number, h = 1 / 60) => { for (let t = 0; t < s; t += h) update(h); }, draw: () => draw(1 / 60), drawBy: draw,
     spawn: (type: CarType, x: number, z: number, yaw: number) => { const c = new Car(ph, x, height(x, z), z, yaw, slope(x, z), 0, type); scene.add(c.group); cars.push(c); return c; },
     look: (p: number) => { pitch = p; }, first: (v: boolean) => { first = v; },

@@ -11,7 +11,7 @@ import { bulbs, furniture, halos, solid, TALL, type Props } from '../props';
 import { roadSigns } from '../roadsigns';
 import type { Streets } from '../streets';
 import type { Tree, Trees } from '../trees';
-import { blocks, SIZE } from './grids';
+import { blocks, SIZE, type Flow } from './grids';
 import { boulder, boulderMaterial, deckMaterial, riverMaterial, tubeMaterial, type Stand } from './materials';
 import { discard, packed, solidFrom } from './meshes';
 import type { Jobs, Pool } from './pool';
@@ -65,6 +65,8 @@ export class Plot {
 
   /** Distanza dal bordo del tassello, 0 se ci si sta dentro. */
   gap(x: number, z: number) { return this.dist = Math.max(0, Math.max(Math.abs(this.x + SIZE / 2 - x), Math.abs(this.z + SIZE / 2 - z)) - SIZE / 2); }
+  /** Vero da quando il suo terreno e' disegnato: gli edifici arrivano nei fotogrammi dopo. */
+  get covers() { return !!this.ground; }
   get stalls() { return this.data?.pack.meta.arredo?.stalls ?? []; }
   get lots() { return this.data?.pack.meta.arredo?.cars ?? []; }
 
@@ -99,7 +101,15 @@ export class Plot {
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(f.pos.length / 3 * 2), 2));
       const m = new THREE.Mesh(g, k.river); m.renderOrder = 1; m.receiveShadow = true; this.group.add(m);
     }
-    this.shown(this, true);
+    this.stream = f; this.shown(this, true);
+  }
+
+  private stream: Flow | null = null;
+  /** Rumore dell'acqua corrente in un punto: piu' forte dove scende, nullo oltre 120 m. */
+  rush(x: number, z: number) {
+    const f = this.stream; if (!f) return 0; let sum = 0;
+    for (let i = 0; i < f.pos.length / 3; i += 23) { const d2 = (f.pos[i * 3] - x) ** 2 + (f.pos[i * 3 + 2] - z) ** 2; if (d2 < 14400) sum += Math.min(1, 0.25 + f.flow[i * 4 + 3] * 9) / (1 + d2 / 500); }
+    return Math.min(1, sum / 9);
   }
 
   private walls() {
@@ -219,7 +229,7 @@ export class Plot {
     // le forme di arredi e massi sono in comune: si liberano solo le posizioni
     for (const o of [...this.group.children]) if (o.userData.shared) { o.removeFromParent(); (o as THREE.InstancedMesh).dispose(); } else discard(o);
     this.group.removeFromParent();
-    this.lamps.length = this.shops.length = this.small.length = this.tall.length = 0;
+    this.stream = null; this.lamps.length = this.shops.length = this.small.length = this.tall.length = 0;
     this.halo = this.data = this.tile = this.ground = this.far = this.near = undefined; this.state = 'vuoto';
   }
 }

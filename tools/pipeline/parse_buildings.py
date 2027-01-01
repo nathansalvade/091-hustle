@@ -57,7 +57,6 @@ def main():
     out = []
     pad = 120
     empty = 0
-    far = []
     for rec in records(next(RAW.glob("swissbuildings3d*citygml.zip"))):
         tris = rec["roof"] + rec["wall"] + rec["ground"]
         if not tris:
@@ -67,11 +66,8 @@ def main():
         c = (pts.min(0) + pts.max(0)) / 2
         if AREA["eMin"] - pad < c[0] < AREA["eMax"] + pad and AREA["nMin"] - pad < c[1] < AREA["nMax"] + pad:
             out.append(rec)
-        elif rec["roof"]:
-            far.append((np.array(rec["roof"], np.float64), np.array(rec["wall"], np.float64).reshape(-1, 3, 3)))
     out.sort(key=lambda r: r["id"])
     pickle.dump(out, open(CACHE / "buildings.pkl", "wb"))
-    pickle.dump(far, open(CACHE / "far.pkl", "wb"))
     raster(out)
     print(f"edifici nell'area: {len(out)} (scartati perche' senza geometria: {empty})")
 
