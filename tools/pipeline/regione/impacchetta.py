@@ -80,6 +80,11 @@ def dense(c, step):
     return np.clip((cover - 0.35) / 0.35, 0, 1)
 
 
+def tetto(c):
+    """Da lontano il bosco piu' alto si schiaccia: un salto di trenta metri al suo margine sembrerebbe una parete."""
+    return np.where(c > 12, 12 + (c - 12) * 0.3, c)
+
+
 def read_glb(f):
     b = f.read_bytes()
     n = struct.unpack("<I", b[12:16])[0]
@@ -130,7 +135,7 @@ def tile(t):
     a, b_ = np.clip(R - 5, 0, pad.shape[0]), np.clip(R + 5, 0, pad.shape[0])
     l, rr = np.clip(C - 5, 0, pad.shape[1]), np.clip(C + 5, 0, pad.shape[1])
     mean = (cs[b_, rr] - cs[a, rr] - cs[b_, l] + cs[a, l]) / ((b_ - a) * (rr - l))
-    k.add("chioma", np.clip(np.round(mean * dense(mean, 5) * 5), 0, 255).astype("u1").ravel())
+    k.add("chioma", np.clip(np.round(tetto(mean) * dense(mean, 5) * 5), 0, 255).astype("u1").ravel())
     # edifici
     f = src / "buildings" / f"{name}.glb"
     for g, m in read_glb(f).items():
@@ -223,7 +228,7 @@ def land(f):
         k.meta["b"], k.meta["q"] = base, 0.05
         k.add("h", delta(np.round((h - base) / 0.05)))
         c = d["chioma"][1:-1, 1:-1]
-        k.add("chioma", np.clip(np.round(c * dense(c, 5) * 5), 0, 255).astype("u1").ravel())
+        k.add("chioma", np.clip(np.round(tetto(c) * dense(c, 5) * 5), 0, 255).astype("u1").ravel())
         t = d["alberi"]
         if len(t):
             k.add("alberi", np.column_stack([(t[:, 0] - (e - OE)) * 50, (t[:, 1] - (ON - n - 1000)) * 50]).round().clip(0, 65535).astype("<u2").ravel())

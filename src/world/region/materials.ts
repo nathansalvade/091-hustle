@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Detail } from '../detail';
-import { CANOPY } from '../ground';
+import { CANOPY, CRAG } from '../ground';
 
 export type Stand = { value: THREE.Vector4 };
 
@@ -12,11 +12,12 @@ export function landMaterial(d: Detail, map: THREE.Texture, stand: Stand) {
     Object.assign(s.uniforms, { uStand: stand, uGrain: { value: d.grain } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; uniform vec4 uStand; varying vec3 vW; varying float vCan;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${CANOPY}\nvW=(modelMatrix*vec4(transformed,1.)).xyz; vCan=aCan*.2;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying float vCan; uniform sampler2D uGrain;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying float vCan; uniform sampler2D uGrain;' + CRAG)
       .replace('#include <map_fragment>', `
         vec3 tint=texture2D(map,vMapUv).rgb; float dist=length(vW-cameraPosition), mid=1.-smoothstep(150.,900.,dist), near=1.-smoothstep(25.,140.,dist);
         vec4 g2=texture2D(uGrain,vW.xz*.071+.3), g3=texture2D(uGrain,vW.xz*.013), g1=texture2D(uGrain,vW.xz*.42);
         tint*=mix(1.,(.72+.28*g3.a+.3*g2.r)*mix(1.,.6+.8*g1.r,near),mid);
+        tint=crag(map,vMapUv,3.2,tint,vW,smoothstep(1.5,5.,vCan),dist,uGrain);
         diffuseColor.rgb*=tint*.92;`);
   };
   return m;

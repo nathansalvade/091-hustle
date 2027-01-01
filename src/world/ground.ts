@@ -30,6 +30,18 @@ const WILD = `
     vec3 stone=mix(vec3(.27,.265,.25),vec3(.17,.175,.15),smoothstep(.45,.7,a.a));
     return mix(tint*.95,stone,.42)*(.74+.40*a.r+.45*(b.r-.5)*near)*(1.-crack)*(.85+.3*g2.b); }`;
 
+/**
+ * Sulle pareti la foto, presa dall'alto, si stirerebbe in strisce: resta il suo colore medio (`lod`), con una trama proiettata di
+ * lato. La pendenza e' quella disegnata davvero, chiome alzate comprese; `wood` dice dove c'e' bosco e non roccia nuda.
+ */
+export const CRAG = `
+  vec3 crag(sampler2D photo, vec2 uv, float lod, vec3 tint, vec3 w, float wood, float dist, sampler2D grain){
+    vec3 n=abs(normalize(cross(dFdx(w),dFdy(w)))); float steep=smoothstep(.66,.36,n.y); if(steep<=0.) return tint;
+    vec3 soft=textureLod(photo,uv,lod).rgb; float side=n.x/(n.x+n.z+1e-4), calm=1.-.6*smoothstep(900.,5000.,dist), near=1.-smoothstep(150.,900.,dist);
+    vec4 wide=mix(texture2D(grain,w.xy*vec2(.0061,.0038)),texture2D(grain,w.zy*vec2(.0061,.0038)),side), fine=mix(texture2D(grain,w.xy*vec2(.031,.019)),texture2D(grain,w.zy*vec2(.031,.019)),side), tiny=mix(texture2D(grain,w.xy*.17),texture2D(grain,w.zy*.17),side);
+    float bare=smoothstep(.42,.62,wide.a*.55+fine.r*.45+(.5-n.y)*.35)*(1.-wood), rough=mix(1.,(.62+.5*fine.r+.28*fine.a)*mix(1.,.7+.6*tiny.r,near),calm);
+    return mix(tint,mix(soft*mix(.92,.8,wood),mix(soft,vec3(dot(soft,vec3(.34)))*1.25+.035,.72),bare)*rough,steep); }`;
+
 /** Suolo a piu' materiali: li sceglie dalle maschere, li tinge con l'ortofoto e aggiunge la grana solo da vicino. */
 export function groundMaterial(d: Detail, c: Coat, stand?: { value: THREE.Vector4 }) {
   const m = new THREE.MeshStandardMaterial({ map: c.base, roughness: 0.95, metalness: 0 });
@@ -45,7 +57,7 @@ export function groundMaterial(d: Detail, c: Coat, stand?: { value: THREE.Vector
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n#ifdef WILD\n${CANOPY}\n#endif\nvW=(modelMatrix*vec4(transformed,1.)).xyz;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vW; uniform sampler2D uMask,uMask2,uGrain,uStoneN,uRoad,uTurf; uniform vec4 uRect; float gStone,gF,gTurf; ${WALK_GLSL}
-#ifdef WILD\nuniform sampler2D uWild,uPhoto; uniform vec4 uStand; float gRock; ${WILD}\n#endif`)
+#ifdef WILD\nuniform sampler2D uWild,uPhoto; uniform vec4 uStand; float gRock; ${WILD}${CRAG}\n#endif`)
       .replace('#include <map_fragment>', `
       vec2 muv=uRect.xy+vMapUv*uRect.zw; vec3 tint=texture2D(map,muv).rgb;
       // le maschere sono distanze dai bordi in metri (positive dentro): il taglio resta netto anche da vicino
@@ -83,7 +95,7 @@ export function groundMaterial(d: Detail, c: Coat, stand?: { value: THREE.Vector
       if(gRock>0.) col=mix(col,cliff(vW,wn,tint,uGrain,g2,gF),gRock);
       gTurf*=1.-max(gRock,bank);
       // dove finiscono gli alberi comincia la foto, la stessa del paesaggio attorno
-      float away=smoothstep(uStand.w-110.,uStand.w,distance(vW.xz,uStand.xy)); if(away>0.) col=mix(col,texture2D(uPhoto,muv).rgb*.92,away*free*.9);
+      float away=smoothstep(uStand.w-110.,uStand.w,distance(vW.xz,uStand.xy)); if(away>0.) col=mix(col,crag(uPhoto,muv,2.2,texture2D(uPhoto,muv).rgb,vW,leafy,distance(vW,cameraPosition),uGrain)*.92,away*free*.9);
       #endif
       // scarpate troppo ripide per un pavimento: muro di sostegno in pietra, proiettato di lato perche' la trama non si stiri
       float steep=(1.-smoothstep(.62,.8,wn.y))*(1.-wT*smoothstep(.35,.55,wn.y));
