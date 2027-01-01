@@ -290,6 +290,7 @@ def relief(tlm, x0, y0, x1, y1, step=22):
 
 def vectors(tiles, lands):
     """Indice dei file e disegno della mappa: vie, luoghi, acque, sagome."""
+    from cartelli import signs
     from streets import RANK
     nodes, ways, _ = osm_raw()
     zone = shapely.union_all([shapely.box(OE + ix * TILE, ON + iz * TILE, OE + (ix + 1) * TILE, ON + (iz + 1) * TILE) for ix, iz, _ in tiles]).buffer(700, quad_segs=2)
@@ -321,9 +322,7 @@ def vectors(tiles, lands):
     # il lago artificiale e' una superficie sola, un poco piu' larga della riva: il bordo lo disegna il terreno
     dam = shapely.Point(REG["diga"]["centro"]).buffer(REG["diga"]["esterno"] + 3, quad_segs=64)
     wide = basin.buffer(14).simplify(3)
-    south = shapely.box(2708000, 1116000, 2710000, 1117110)
-    wide = shapely.union_all([wide.difference(dam)]) if wide.intersects(dam) else wide
-    del south
+    wide = wide.difference(dam)
     from buildings import tri2d
     v, idx = tri2d(max(getattr(wide, "geoms", [wide]), key=lambda g: g.area))
     places = [[p["n"], p["e"] - OE, ON - p["y"], p["r"]] for p in REG["luoghi"]]
@@ -334,7 +333,7 @@ def vectors(tiles, lands):
             foot.setdefault((int(c[0] // TILE), int(-c[1] // TILE)), []).append(np.round(np.array(q) * 2).astype(int).ravel().tolist())
     o = json.loads((RAW / "opere" / "opere.json").read_text())
     dump = lambda name, d: (DEST / name).write_text(json.dumps(d, separators=(",", ":"), ensure_ascii=False))
-    dump("indice.json", {"tasselli": tiles, "paesaggio": lands, "gallerie": o["gallerie"], "ponti": [[d["p"][0][0], d["p"][0][2], d["p"][-1][0], d["p"][-1][2], d["w"]] for d in o["ponti"]], "luoghi": places,
+    dump("indice.json", {"tasselli": tiles, "paesaggio": lands, "gallerie": o["gallerie"], "ponti": [[d["p"][0][0], d["p"][0][2], d["p"][-1][0], d["p"][-1][2], d["w"]] for d in o["ponti"]], "luoghi": places, "cartelli": signs(roads, foot, places, shapely.box(-750, -500, 750, 500)),
                          "bacino": {"y": round(455.1 - OH, 2), "p": np.round(np.column_stack([v[:, 0] - OE, ON - v[:, 1]]), 1).ravel().tolist(), "i": idx.ravel().tolist()}})
     e, n = np.array([OE + t[0] * TILE for t in tiles]), np.array([ON + t[1] * TILE for t in tiles])
     area = [int(e.min()) - 500 - OE, ON - int(n.max()) - 750, int(np.ptp(e)) + 1250, int(np.ptp(n)) + 1250]

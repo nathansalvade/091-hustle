@@ -27,6 +27,7 @@ export class LandMap {
     const [x0, z0, w, h] = d.area; this.area = { x0, z0, w, h }; this.back = d.sfondo;
     this.lakes = d.laghi.map(shape); this.rivers = d.fiumi.map(shape); this.rails = d.ferrovia.map(shape);
     this.roads = d.vie.map(([k, width, n, u, , p]) => { const pts: [number, number][] = []; for (let i = 0; i < p.length; i += 2) pts.push([p[i] / 2, p[i + 1] / 2]); return { r: { w: width, k, n, u, o: '', p: pts } as Road, s: shape(p) }; });
+    this.open = this.roads.filter((q, i) => !q.r.u && !d.vie[i][4]).map((q) => q.r);
     for (const { r } of this.roads) {
       const seen = new Set<string>();
       for (let i = 1; i < r.p.length; i++) { const [a, b] = [r.p[i - 1], r.p[i]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 60) || 1; for (let t = 0; t <= n; t++) seen.add(this.key(a[0] + ((b[0] - a[0]) * t) / n, a[1] + ((b[1] - a[1]) * t) / n)); }
@@ -42,6 +43,13 @@ export class LandMap {
     ]);
     return new LandMap(d, places, relief);
   }
+
+  /** Vie all'aperto, senza ponti ne' gallerie: dove si puo' camminare. */
+  readonly open: Road[];
+  /** Centri degli edifici, x e z di seguito. */
+  centres() { const out: number[] = []; for (const l of this.homes.values()) for (const p of l) { let x = 0, z = 0; for (let i = 0; i < p.length; i += 2) { x += p[i]; z += p[i + 1]; } out.push(x / p.length, z / p.length); } return Float32Array.from(out); }
+  /** Edifici in circa 750 m di lato: quanto e' abitato il luogo. */
+  lived(x: number, z: number) { let n = 0; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) n += this.homes.get(this.key(x + i * CELL, z + j * CELL))?.length ?? 0; return n; }
 
   private key(x: number, z: number) { return `${Math.floor(x / CELL)}:${Math.floor(z / CELL)}`; }
   /** Vie che passano entro 250 m circa. */

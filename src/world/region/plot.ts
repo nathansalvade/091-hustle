@@ -8,7 +8,7 @@ import { groundMaterial } from '../ground';
 import { HeightTile, type HeightMap } from '../heights';
 import type { Glow } from '../lamplight';
 import { bulbs, furniture, halos, solid, TALL, type Props } from '../props';
-import { roadSigns } from '../roadsigns';
+import { type Board, roadSigns } from '../roadsigns';
 import type { Streets } from '../streets';
 import type { Tree, Trees } from '../trees';
 import { blocks, SIZE, type Flow } from './grids';
@@ -19,7 +19,7 @@ import type { NearData, TileData } from './worker';
 
 /** Cio' che i tasselli dettagliati hanno in comune. */
 export interface Kit {
-  ph: Physics; detail: Detail; heights: HeightMap; streets: Streets; buildings: Buildings; trees: Trees; props: Props; pool: Pool; jobs: Jobs; stand: Stand; time: { value: number }; still: number;
+  ph: Physics; detail: Detail; heights: HeightMap; streets: Streets; buildings: Buildings; trees: Trees; props: Props; pool: Pool; jobs: Jobs; stand: Stand; time: { value: number }; still: number; boards: readonly (readonly [number, number, number, string, number])[];
   river: THREE.Material; deck: THREE.Material; tube: THREE.Material; metal: THREE.Material; rock: THREE.Material; rocks: THREE.BufferGeometry[];
 }
 export function kit(k: Omit<Kit, 'river' | 'deck' | 'tube' | 'metal' | 'rock' | 'rocks'>): Kit {
@@ -152,15 +152,20 @@ export class Plot {
 
   private readonly lift = (x: number, z: number) => this.k.streets.lift(x, z);
 
+  private boards(): Board[] {
+    const { k, x: x0, z: z0 } = this;
+    return k.boards.filter(([x, z]) => x >= x0 && x < x0 + SIZE && z >= z0 && z < z0 + SIZE).map(([x, z, yaw, name, main]) => ({ x, z, yaw, name, main: !!main, y: k.heights.at(x, z) ?? 0 }));
+  }
+
   private furnish() {
-    const { k, data } = this, a = data!.pack.meta.arredo; if (!a) return;
+    const { k, data } = this, a = data!.pack.meta.arredo ?? {}, boards = this.boards();
     for (const [kind, list] of Object.entries(a.props ?? {})) {
       this.lamps.push(...bulbs(kind, list, this.lift));
       furniture(kind, list, this.lift, k.props.mat).forEach((m, i) => { m.userData.shared = true; m.computeBoundingSphere(); this.group.add(m); (i === 0 && TALL.has(kind) ? this.tall : this.small).push(m); });
     }
-    if (a.signs || a.plates) {
+    if (a.signs || a.plates || boards.length) {
       // foglio dei disegni grande quanto serve: ogni segnale occupa circa 130 x 180 pixel, ogni nome 280 x 50
-      const px = Object.keys(a.signs ?? {}).length * 28000 + (a.plates?.length ?? 0) * 2 * 15000, g = roadSigns({ signs: a.signs ?? {}, plates: a.plates ?? [] }, this.lift, k.props.mat, () => undefined, px > 700000 ? 2048 : px > 130000 ? 1024 : 512);
+      const px = Object.keys(a.signs ?? {}).length * 28000 + (a.plates?.length ?? 0) * 2 * 15000 + boards.length * 60000, g = roadSigns({ signs: a.signs ?? {}, plates: a.plates ?? [], boards }, this.lift, k.props.mat, () => undefined, px > 700000 ? 2048 : px > 130000 ? 1024 : 512);
       this.group.add(g); this.small.push(g);
     }
     if (this.lamps.length) { this.halo = halos(this.lamps, k.props.dusk); this.halo.userData.shared = true; this.group.add(this.halo); }
@@ -178,6 +183,7 @@ export class Plot {
       const a = p.meta.arredo;
       for (const [kind, list] of Object.entries(a?.props ?? {})) solid(k.ph, kind, list, this.lift);
       for (const s of Object.values(a?.signs ?? {})) for (const [x, y, z] of s) k.ph.cylinder(x, y - 0.2, z, 0.045, 2.8);
+      for (const b of this.boards()) k.ph.cylinder(b.x, b.y - 0.2, b.z, 0.06, 2.3);
       const s = p.data.massi; if (s) for (let i = 0; i < s.length; i += 4) if (s[i + 3] > 0.45) k.ph.ball(s[i], s[i + 1] - s[i + 3] * 0.1, s[i + 2], s[i + 3] * 0.8);
     });
   }

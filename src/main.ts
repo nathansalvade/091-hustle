@@ -144,7 +144,7 @@ async function main() {
   const standing = new Standing(ph, height, slope); standing.bikes(parked.empty()); await standing.show();
   // persone: la rete pedonale viene dalla mappa, gli aspetti si caricano mentre si gioca gia'
   const closed = (x: number, z: number) => taken(x, z) || covered(x, z) || x < W + 6 || x > E - 6 || z < N + 6 || z > S - 6;
-  const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, closed), sight = new Sight(ph), riders = new Riders(ph, lanes(map.roads), height, closed, sight), traffic = new Traffic(ph, map.roads, height, closed, sight);
+  const walks = walkways(map.roads, propsData.signs.pedoni, (x, z) => streets.lift(x, z) > 0.03), crowd = new Crowd(ph, walks, propsData.props.bench.map(([x, y, z, yaw]) => ({ x, y, z, yaw: yaw + Math.PI })), height, (x, z) => x > W && x < E && z > N && z < S && closed(x, z), (x, z) => region.firm(x, z)), sight = new Sight(ph), riders = new Riders(ph, lanes(map.roads), height, closed, sight), traffic = new Traffic(ph, map.roads, height, closed, sight);
   const framed = (x: number, y: number, z: number, r: number) => sight.framed(x, y, z, r);
   const fauna = new Fauna(ph, crowd, walks, quiet(walks, map.roads), map.lake, map.lakeY, height, closed);
   fauna.group.name = 'animali'; standing.group.name = 'mezzi'; crowd.group.name = 'passanti'; riders.group.name = 'ciclisti'; traffic.group.name = 'traffico'; scene.add(traffic.group, standing.group, crowd.group, riders.group, fauna.group);
@@ -161,8 +161,9 @@ async function main() {
   ph.world.step(); traffic.survey(bus.routes.flatMap((r) => r.poses));
 
   const land = await step(LandMap.open(region.places), 0.02), minimap = new Minimap(meta, map, propsData, prints, land), atlas = new Atlas(hud.big, minimap), input = new Input(canvas);
+  void region.walkways(land.open, land.centres()).then((n) => crowd.extend(n)).catch((e) => console.error(e));
   region.surroundings = { homes: (x, z) => land.homesAt(x, z), lamps: props.lamps, shops: buildings.windows.shops };
-  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, river = 0, heading: number | null = null, reach = 180, pivot: number | null = null, gap = BEAM, leap = 0, skip = 0, lens = 62, soil: Ground = 'pietra', green = 0, chime = Math.floor(START.hour), count = 0, span = 0;
+  let playing = false, opening = true, pausedAt = 0, showMap = false, first = false, pitch = 0.12, car: Car | null = null, hour = START.hour, acc = 0, last = performance.now(), camDist = 4, elapsed = 0, streetTimer = 0, street = '', edge = 0, shore = 100, river = 0, heading: number | null = null, reach = 180, pivot: number | null = null, gap = BEAM, leap = 0, skip = 0, lens = 62, soil: Ground = 'pietra', green = 0, settled = 1, chime = Math.floor(START.hour), count = 0, span = 0;
   const viewed = new THREE.Vector3(START.x, 0, START.z), town = [terrain.group, station.group, places];
   const focus = new THREE.Vector3(), eye = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), view = { override: null as null | View };
 
@@ -396,7 +397,7 @@ async function main() {
     } else headlight.intensity = 0;
 
     streetTimer -= dt; edge -= dt; settle();
-    if (streetTimer < 0) { streetTimer = 0.4; ({ ground: soil, green } = footing(focus.x, focus.z)); street = minimap.street(focus.x, focus.z); river = region.rush(focus.x, focus.z); shore = Math.min(land.shore(focus.x, focus.z), ...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
+    if (streetTimer < 0) { streetTimer = 0.4; ({ ground: soil, green } = footing(focus.x, focus.z)); street = minimap.street(focus.x, focus.z); settled = focus.x > W && focus.x < E && focus.z > N && focus.z < S ? 1 : Math.min(0.55, land.lived(focus.x, focus.z) / 500); river = region.rush(focus.x, focus.z); shore = Math.min(land.shore(focus.x, focus.z), ...map.lake.map((l) => distanceTo(l, focus.x, focus.z))); }
     if (edge < 0) { edge = 0.5; if ([[12, 0], [-12, 0], [0, 12], [0, -12]].some(([dx, dz]) => !region.allowed(focus.x + dx, focus.z + dz))) { hud.note('Qui finisce il territorio esplorabile'); edge = 6; } }
     hud.text('street', street); hud.text('clock', `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`);
     const close = !car && (cars.some((c) => c.position.distanceTo(player.pos) < REACH) || !!parked.near(player.pos, REACH));
@@ -418,7 +419,7 @@ async function main() {
     sky.update(view.override?.hour ?? hour, view.override ? view.override.at : focus, view.override ? rest : camera.getWorldDirection(gaze), elapsed);
     terrain.update(c.x, c.z, q.ground); streets.update(c.x, c.z, q.ground); trees.update(c, q.trees[0], q.trees[1]); trees.wind.value = elapsed; parked.update(c.x, c.z, q.parked); standing.update(c.x, c.z, q.parked);
     sight.aim(camera); if (!playing) { spai.render(1, eye); bus.render(1, eye, sky.night); } spai.tidy((x, y, z) => sight.sees(x, y, z, 1)); parked.view(framed); standing.view(framed); const now = view.override?.hour ?? hour, busy = bustle(now), seen = { x: c.x, z: c.z, camera, player: view.override && opening ? null : player, cars, horn: horn ?? (honk > 0 ? { x: bus.position.x, z: bus.position.z, yaw: bus.yaw } : null) }, all = { ...seen, cars: [...cars, bus, ...traffic.units.filter((u) => u.live)] };
-    honk -= dt; crowd.limit = Math.ceil(q.people * busy); riders.limit = Math.round(q.riders * Math.min(1, busy * 1.3)); crowd.update(dt, all); riders.update(dt, all);
+    honk -= dt; crowd.limit = Math.ceil(q.people * busy * settled); riders.limit = Math.round(q.riders * Math.min(1, busy * 1.3)); crowd.update(dt, all); riders.update(dt, all);
     traffic.limit = Math.round(q.traffic * CROWDS[menu.settings.traffic] * (0.15 + 0.85 * busy)); traffic.update(dt, seen, crowd.walkers, riders.bikes, sky.night, fresh); fresh = false; fauna.limit = q.animals; fauna.update(dt, all);
     buildings.windows.night.value = sky.night; buildings.windows.awake.value = awake(now); buildings.windows.hands.value.set((now % 12) / 12, now % 1).multiplyScalar(Math.PI * 2); buildings.windows.update(c.x, c.z, q.windows, q.farWindows);
     props.update(c, sky.night); props.cull(c.x, c.z, q.parked); station.update(view.override?.hour ?? hour, sky.night); water.time.value = elapsed; station.cull(c); for (const s of sites) s.update(c, sky.night); buildings.cull(c.x, c.z);

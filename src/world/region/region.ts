@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { lamplight, type Glow } from '../lamplight';
 import type { Physics, RAPIER } from '../../game/physics';
 import type { Buildings } from '../buildings';
-import { json } from '../data';
+import { unfold } from '../../game/paths';
+import { json, type Road } from '../data';
 import type { Detail } from '../detail';
 import type { HeightMap } from '../heights';
 import type { Props } from '../props';
@@ -18,7 +19,7 @@ import { Tubes, type Gallery } from './tubes';
 /** Indice dell'espansione, scritto da tools/pipeline/regione/impacchetta.py. */
 interface Index {
   tasselli: [number, number, number][]; paesaggio: [number, number, number][]; gallerie: Gallery[]; ponti: [number, number, number, number, number][];
-  luoghi: [string, number, number, number][]; bacino: { y: number; p: number[]; i: number[] };
+  luoghi: [string, number, number, number][]; /** inizio localita': x, z, verso, nome, 1 su strada principale */ cartelli: [number, number, number, string, number][]; bacino: { y: number; p: number[]; i: number[] };
 }
 export type Place = Index['luoghi'][number];
 
@@ -58,10 +59,10 @@ export class Region {
 
   static async open(k: { ph: Physics; detail: Detail; heights: HeightMap; streets: Streets; buildings: Buildings; trees: Trees; props: Props }, city: Rect) { return new Region(await json<Index>('regione/indice.json'), k, city); }
 
-  private constructor(index: Index, k: Omit<Kit, 'river' | 'deck' | 'tube' | 'metal' | 'rock' | 'rocks' | 'pool' | 'jobs' | 'stand' | 'time' | 'still'>, private readonly city: Rect) {
+  private constructor(index: Index, k: Omit<Kit, 'river' | 'deck' | 'tube' | 'metal' | 'rock' | 'rocks' | 'pool' | 'jobs' | 'stand' | 'time' | 'still' | 'boards'>, private readonly city: Rect) {
     const time = { value: 0 }, stand = k.trees.band, b = index.bacino;
     this.places = index.luoghi; this.tubes = new Tubes(index.gallerie);
-    this.kit = kit({ ...k, pool: new Pool(), jobs: this.jobs, stand, time, still: b.y });
+    this.kit = kit({ ...k, pool: new Pool(), jobs: this.jobs, stand, time, still: b.y, boards: index.cartelli });
     const fine = new THREE.Group(); fine.name = 'tasselli';
     for (const [ix, iz] of index.tasselli) { const p = new Plot(ix, iz, this.kit, fine, (q, on) => { this.land.cover(0, q.x, q.z, on); this.onChange(q, on); }); this.plots.set(p.key, p); }
     this.land = new Landscape(index.paesaggio, this.kit.pool, this.jobs, k.detail, k.trees, stand, k.buildings.distant());
@@ -75,6 +76,9 @@ export class Region {
     this.lake.material = Object.assign(this.lake.material as THREE.Material, { side: THREE.DoubleSide });
     this.group.add(fine, this.land.group, this.lake);
   }
+
+  /** Rete pedonale dei paesi fuori citta'. */
+  walkways(roads: Road[], homes: Float32Array) { const c = this.city; return this.kit.pool.ask('sentieri', { roads, homes, skip: [c.x0, c.z0, c.x1, c.z1] }).then(unfold); }
 
   private key(x: number, z: number) { return `${Math.floor(x / SIZE)}_${Math.floor(-z / SIZE)}`; }
   private inCity(x: number, z: number) { const c = this.city; return x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1; }

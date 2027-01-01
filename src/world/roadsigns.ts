@@ -40,8 +40,11 @@ const LOW = 2.1, POLE = 0x8b9194;
 
 const post = (h: number) => paint(new THREE.CylinderGeometry(0.03, 0.03, h, 8).translate(0, h / 2, 0), POLE);
 
+/** Cartello di inizio localita': blu sulle strade principali, bianco sulle altre. */
+export interface Board { x: number; y: number; z: number; yaw: number; name: string; main: boolean }
+
 /** Segnali verticali e targhe delle vie: una maglia per i pali, una per le facce. `sheet`: lato in pixel del foglio dei disegni. */
-export function roadSigns(p: Pick<PropsData, 'signs' | 'plates'>, lift: (x: number, z: number) => number, poles: THREE.Material, pole: (x: number, y: number, z: number, h: number) => void, sheet = 2048) {
+export function roadSigns(p: Pick<PropsData, 'signs' | 'plates'> & { boards?: readonly Board[] }, lift: (x: number, z: number) => number, poles: THREE.Material, pole: (x: number, y: number, z: number, h: number) => void, sheet = 2048) {
   const atlas = new Signs(sheet), group = new THREE.Group(), metal: THREE.BufferGeometry[] = [], m = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
   const place = (x: number, y: number, z: number, yaw: number, ox: number, oy: number, oz: number) => m.makeRotationAxis(up, yaw).setPosition(x + Math.cos(yaw) * ox + Math.sin(yaw) * oz, y + oy, z - Math.sin(yaw) * ox + Math.cos(yaw) * oz).clone();
   for (const [kind, list] of Object.entries(p.signs)) {
@@ -60,6 +63,11 @@ export function roadSigns(p: Pick<PropsData, 'signs' | 'plates'>, lift: (x: numb
       for (const back of [0, Math.PI]) atlas.add(place(x + Math.cos(a) * (w / 2 + 0.05), y, z - Math.sin(a) * (w / 2 + 0.05), a + back, 0, h, 0.012), `via ${name}`, w, 0.22, draw, 200);
     });
     metal.push(post(2.86).translate(x, y, z)); pole(x, y, z, 2.86);
+  }
+  for (const { x, y, z, yaw, name, main } of p.boards ?? []) {
+    const w = Math.max(1.3, Math.min(2.1, 0.35 + name.length * 0.13)), ink = main ? WHITE : INK;
+    atlas.add(place(x, y, z, yaw, 0, 1.75, 0.04), `località ${name} ${main}`, w, 0.6, (g, pw, ph) => { panel(g, pw, ph, main ? BLUE : WHITE); g.strokeStyle = ink; g.lineWidth = ph * 0.03; g.strokeRect(ph * 0.09, ph * 0.09, pw - ph * 0.18, ph * 0.82); word(g, name, pw / 2, ph * 0.53, ph * 0.46, ink, pw - ph * 0.4); }, 200);
+    for (const s of [-1, 1]) { const q = place(x, y, z, yaw, s * (w / 2 - 0.15), 0, 0).elements; metal.push(post(2.05).translate(q[12], y, q[14])); pole(q[12], y, q[14], 2.05); }
   }
   if (!metal.length) return group;
   const mat = new THREE.MeshStandardMaterial({ map: atlas.texture, alphaTest: 0.5, roughness: 0.45, side: THREE.DoubleSide });

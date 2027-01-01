@@ -27,7 +27,7 @@ export interface Seat { x: number; y: number; z: number; yaw: number }
 type Mood = 'cammina' | 'fermo' | 'aspetta' | 'scansa' | 'siede';
 export class Walker {
   readonly pos = new THREE.Vector3();
-  yaw = 0; speed = 0; pace = 1.3; side = 0.4; mood: Mood = 'cammina'; timer = 0; gesture: Gesture | null = null;
+  yaw = 0; speed = 0; pace = 1.3; side = 0.4; /** scostamento dal tratto attuale: nullo dove lo spazio e' poco */ lane = 0.4; mood: Mood = 'cammina'; timer = 0; gesture: Gesture | null = null;
   from = 0; to = 0; seat: Seat | null = null; /** verso in cui guarda chi si ferma, se qualcosa lo richiama */ facing: number | null = null;
   readonly push = new THREE.Vector2();
   readonly motion: Motion = { phase: Math.random(), speed: 0, facing: 0, turn: 0, air: 0, vy: 0, land: 0, time: Math.random() * 60 };
@@ -41,23 +41,33 @@ export class Crowd {
   limit = 0;
   /** Persone che non fanno parte della folla: ci si gira attorno. */
   posts: readonly { pos: THREE.Vector3; speed: number }[] = [];
+  private readonly nodes: Node[];
   private readonly looks: Look[] = []; private readonly spare: Walker[] = [];
   private readonly r = random(4021); private frame = 0; private last = '';
   private readonly frustum = new THREE.Frustum(); private readonly m = new THREE.Matrix4(); private readonly ball = new THREE.Sphere(new THREE.Vector3(), 1.3);
 
-  constructor(private readonly ph: Physics, private readonly nodes: readonly Node[], private readonly seats: readonly Seat[], private readonly height: (x: number, z: number) => number, private readonly closed: (x: number, z: number) => boolean) {}
+  constructor(private readonly ph: Physics, nodes: readonly Node[], private readonly seats: readonly Seat[], private readonly height: (x: number, z: number) => number, private readonly closed: (x: number, z: number) => boolean, private readonly ready: (x: number, z: number) => boolean = () => true) { this.nodes = [...nodes]; }
+
+  /** Aggiunge un'altra rete, per esempio quella dei paesi fuori citta'. */
+  extend(nodes: readonly Node[]) { const k = this.nodes.length; for (const n of nodes) { for (const l of n.links) l.to += k; this.nodes.push(n); } this.index = null; }
 
   /** Carica gli aspetti uno alla volta, mentre si gioca gia'. */
   async load(names: readonly string[] = NAMES) { for (const n of names) this.looks.push(await look(n)); }
 
-  private stands(x: number, z: number) { const y = this.height(x, z); return !this.closed(x, z) && this.ph.free(x, y, z); }
+  private stands(x: number, z: number) { if (!this.ready(x, z)) return false; const y = this.height(x, z); return !this.closed(x, z) && this.ph.free(x, y, z); }
   /** Un tratto si prova la prima volta che serve: niente muri, arredi o dislivelli in mezzo. */
   private open(a: number, k: number) {
     const l = this.nodes[a].links[k]; if (l.open !== null) return l.open;
-    const p = this.nodes[a], q = this.nodes[l.to], d = Math.hypot(q.x - p.x, q.z - p.z), n = Math.max(1, Math.ceil(d / 0.9)); let ok = true, h = this.height(p.x, p.z);
+    const p = this.nodes[a], q = this.nodes[l.to], d = Math.hypot(q.x - p.x, q.z - p.z); if (!this.ready(p.x, p.z) || !this.ready(q.x, q.z)) return false; // si riprovera' quando il suolo c'e'
+    const n = Math.max(1, Math.ceil(d / 0.9)); let ok = true, h = this.height(p.x, p.z);
     for (let i = 0; ok && i <= n; i++) { const x = p.x + (q.x - p.x) * i / n, z = p.z + (q.z - p.z) * i / n, y = this.height(x, z); ok = Math.abs(y - h) < 0.4 && this.stands(x, z); h = y; }
     l.open = ok; const back = this.nodes[l.to].links.find((o) => o.to === a); if (back) back.open = ok;
     return ok;
+  }
+  /** Si tiene la destra, ma nei vicoli stretti si cammina in mezzo. */
+  private keep(w: Walker) {
+    const a = this.nodes[w.from], b = this.nodes[w.to], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ox = -(b.z - a.z) / l * w.side, oz = (b.x - a.x) / l * w.side;
+    w.lane = [0.25, 0.5, 0.75, 1].every((k) => this.stands(a.x + (b.x - a.x) * k + ox, a.z + (b.z - a.z) * k + oz)) ? w.side : 0;
   }
   private next(at: number, from: number) {
     const n = this.nodes[at], p = this.nodes[from], dx = n.x - p.x, dz = n.z - p.z, l = Math.hypot(dx, dz) || 1, opts: [number, number][] = []; let sum = 0;
@@ -90,7 +100,7 @@ export class Crowd {
       if (best < 0 || !this.stands(this.nodes[best].x, this.nodes[best].z)) continue;
       const to = this.next(best, best); if (to === best || this.walkers.some((w) => Math.hypot(w.pos.x - this.nodes[best].x, w.pos.z - this.nodes[best].z) < 2.5)) continue;
       const w = this.make(); if (!w) return; const n = this.nodes[best], q = this.nodes[to];
-      w.from = best; w.to = to; w.seat = null; w.mood = 'cammina'; w.gesture = this.r() < 0.12 ? 'telefono' : null; w.side = 0.15 + this.r() * 0.5; w.pos.set(n.x, this.height(n.x, n.z), n.z); w.yaw = Math.atan2(-(q.x - n.x), -(q.z - n.z)); w.speed = w.pace; w.push.set(0, 0); this.walkers.push(w); return;
+      w.from = best; w.to = to; w.seat = null; w.mood = 'cammina'; w.gesture = this.r() < 0.12 ? 'telefono' : null; w.side = 0.15 + this.r() * 0.5; w.pos.set(n.x, this.height(n.x, n.z), n.z); w.yaw = Math.atan2(-(q.x - n.x), -(q.z - n.z)); w.speed = w.pace; w.push.set(0, 0); this.keep(w); this.walkers.push(w); return;
     }
   }
   private index: Map<string, number[]> | null = null;
@@ -144,7 +154,7 @@ export class Crowd {
     else if (w.mood === 'fermo') { if (w.facing !== null) w.yaw = lerpAngle(w.yaw, w.facing, 1 - Math.exp(-dt * 5)); if (w.timer < 0) { w.mood = 'cammina'; w.facing = null; } }
     else {
       const a = this.nodes[w.from], b = this.nodes[w.to], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, ex = (b.x - a.x) / l, ez = (b.z - a.z) / l;
-      const cross = a.links.find((o) => o.to === w.to)?.cross, tx = b.x - ez * w.side - w.pos.x, tz = b.z + ex * w.side - w.pos.z, d = Math.hypot(tx, tz), gone = (w.pos.x - a.x) * ex + (w.pos.z - a.z) * ez;
+      const cross = a.links.find((o) => o.to === w.to)?.cross, tx = b.x - ez * w.lane - w.pos.x, tz = b.z + ex * w.lane - w.pos.z, d = Math.hypot(tx, tz), gone = (w.pos.x - a.x) * ex + (w.pos.z - a.z) * ez;
       // prima di scendere dal marciapiede si guarda se arriva qualcuno
       if (cross && gone < 1.6 && v.cars.some((c) => Math.abs(c.speed) > 1.5 && Math.hypot(c.position.x - w.pos.x, c.position.z - w.pos.z) < 8 + Math.abs(c.speed) * 2.2)) { w.mood = 'aspetta'; w.timer = 0.8; }
       if (w.mood === 'aspetta') { if (w.timer < 0) w.mood = 'cammina'; }
@@ -154,7 +164,7 @@ export class Crowd {
         for (const o of [...this.walkers, ...this.posts]) if (o !== w) { const ox = o.pos.x - w.pos.x, oz = o.pos.z - w.pos.z, q = Math.hypot(ox, oz); if (q < 1.3 && ox * tx + oz * tz > 0) { k = Math.min(k, Math.max(0.35, o.speed * 0.9)); const s = (ox * -tz + oz * tx) > 0 ? -1 : 1; vx += -tz / d * s * 0.45; vz += tx / d * s * 0.45; } }
         vx += tx / d * k; vz += tz / d * k;
         if (d < 0.55 || gone > l + 0.4) {
-          const n = this.next(w.to, w.from), back = n === w.from; w.from = w.to; w.to = n;
+          const n = this.next(w.to, w.from), back = n === w.from; w.from = w.to; w.to = n; this.keep(w);
           if (this.r() < (back ? 0.6 : 0.05)) { w.mood = 'fermo'; w.timer = 2 + this.r() * 7; if (!w.gesture && this.r() < 0.5) w.gesture = this.r() < 0.5 ? 'schermo' : 'braccia'; } else if (w.gesture === 'schermo' || w.gesture === 'braccia') w.gesture = null;
         }
       }
@@ -171,7 +181,7 @@ export class Crowd {
   private rise(w: Walker) {
     const s = w.seat!; let best = -1, reach = 9; for (const i of this.around(s.x, s.z)) { const n = this.nodes[i], l = Math.hypot(n.x - s.x, n.z - s.z); if (l < reach && this.stands(n.x, n.z)) { reach = l; best = i; } }
     if (best < 0) return; const to = this.next(best, best); if (to === best) return;
-    const n = this.nodes[best]; w.seat = null; w.mood = 'cammina'; w.gesture = null; w.from = best; w.to = to; w.pos.set(n.x, this.height(n.x, n.z), n.z);
+    const n = this.nodes[best]; w.seat = null; w.mood = 'cammina'; w.gesture = null; w.from = best; w.to = to; this.keep(w); w.pos.set(n.x, this.height(n.x, n.z), n.z);
   }
   /** Ricomincia da capo: tutti rientrano, per esempio quando la partita torna alla stazione. */
   clear() { for (const w of [...this.walkers]) this.leave(w); }

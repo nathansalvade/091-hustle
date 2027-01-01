@@ -1,6 +1,7 @@
+import type { Flat } from '../../game/paths';
 import type { Answer, Ask, LandData, LightData, NearData, TileData } from './worker';
 
-type Data = { tassello: TileData; vicino: NearData; paesaggio: LandData; luci: LightData };
+type Data = { tassello: TileData; vicino: NearData; paesaggio: LandData; luci: LightData; sentieri: Flat };
 type Question<K extends keyof Data> = Omit<Extract<Ask, { kind: K }>, 'id' | 'kind'>;
 
 /** Aiutanti fuori dal filo principale: leggono, decomprimono e costruiscono le maglie mentre il gioco disegna. */
