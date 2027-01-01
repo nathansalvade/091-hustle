@@ -1,4 +1,4 @@
-// Prova della vita in strada: node tools/vita.mjs <cartella>. Fa passare il tempo in cinque luoghi, controlla che nessuno entri nei muri o si incastri, fotografa.
+// Prova della vita in strada: node tools/vita.mjs <cartella>. Fa passare il tempo in undici luoghi, dalla stazione a Sonogno, controlla che nessuno entri nei muri o si incastri, fotografa.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { preview } from 'vite';
@@ -12,11 +12,14 @@ await page.goto(`${server.resolvedUrls.local[0]}?manuale=1`); await page.waitFor
 await page.click('#play'); await page.addStyleTag({ content: '#menu,#hud{display:none!important}' });
 await page.evaluate(async () => { const g = window.__gioco; g.input.lock = () => {}; await g.alive; });
 const PLACES = { stazione: [233, -314, 0], piazza: [-190, -28, -1.35], lungolago: [120, -60, 2.2], muraccio: [-60, 80, 0.6], largo: [60, -190, 1.2] };
+// nei paesi fuori citta' si parte dal punto della rete pedonale piu' vicino al centro
+await page.waitForFunction(() => window.__gioco.crowd.nodes.some((n) => n.z < -15000), null, { timeout: 30000 });
+Object.assign(PLACES, await page.evaluate(() => { const g = window.__gioco; return Object.fromEntries(['Minusio', 'Tenero', 'Gordola', 'Lavertezzo', 'Brione Verzasca', 'Sonogno'].map((n) => { const [, x, z] = g.region.places.find((p) => p[0] === n), q = g.crowd.nodes.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a)); return [n.split(' ')[0].toLowerCase(), [q.x, q.z, 0]]; })); }));
 const ANIMALS = ['dogs', 'cats', 'doves', 'gulls', 'swans', 'ducks'];
 for (const [name, [x, z, yaw]] of Object.entries(PLACES)) {
   if (only.length && !only.includes(name)) continue;
-  const out = await page.evaluate(([x, z, yaw]) => {
-    const g = window.__gioco; g.player.place(x, g.height(x, z) + 0.1, z, yaw); g.look(0.08); g.advance(0.1); g.view.override = null; g.draw();
+  const out = await page.evaluate(async ([x, z, yaw]) => {
+    const g = window.__gioco; await g.region.settle(new g.THREE.Vector3(x, 0, z)); g.player.place(x, g.height(x, z) + 0.1, z, yaw); g.look(0.08); g.advance(0.5); g.view.override = null; g.draw();
     const seen = { x, z, camera: g.camera, player: g.player, cars: g.cars }, c = g.crowd, moods = {}, t0 = performance.now(); let wall = 0, off = 0, steps = 0, stuck = 0; const ghost = { x: 0, y: 0, z: 0 };
     const at = new Map(), beasts = {}; let under = 0;
     for (let i = 0; i < 2400; i++) {

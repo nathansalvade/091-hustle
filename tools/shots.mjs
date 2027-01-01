@@ -1,4 +1,5 @@
 // Screenshot di verifica: node tools/shots.mjs <cartella> [nome...]
+// un nome puo' anche essere una vista libera in LV95: nome=est,nord,alto:est,nord,alto[:ora]
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { preview } from 'vite';
@@ -31,8 +32,15 @@ const VIEWS = {
   palacinema: { e: [-303, 5, 192], a: [-283, 7, 145], h: 15 }, palacinema2: { e: [-296, 2, 170], a: [-283, 9, 145], h: 17 }, palacinema3: { e: [-318, 1.7, 141], a: [-290, 9, 128], h: 17 }, palacinema4: { e: [-247, 1.7, 163], a: [-262, 9, 140], h: 10 }, palacinema5: { e: [-291, 1.7, 157], a: [-283, 15, 144], h: 16 }, palanotte: { e: [-303, 5, 192], a: [-283, 7, 145], h: 22 },
   rotonda: { e: [-438, 14, 280], a: [-368, 2, 278], h: 15 }, rotonda2: { e: [-368, 1.7, 290], a: [-340, 4, 232], h: 14 }, rotonda3: { e: [-368, 75, 350], a: [-355, 0, 260], h: 13 }, rotonda4: { e: [-380, 1.7, 262], a: [-420, 4, 285], h: 10 },
   sotto: { e: [-348, 1.7, 178], a: [-326, 2, 192], h: 14 }, sotto2: { e: [-328, -1.4, 193], a: [-336, -2, 215], h: 14 }, sotto3: { e: [-345, -1.4, 224], a: [-335, -2, 200], h: 14 }, sotto4: { e: [-300, 1.7, 168], a: [-322, 2, 188], h: 14 }, scala: { e: [-306, 1.7, 180], a: [-318, 1, 188], h: 11 }, sotto5: { e: [-325, 1.7, 178], a: [-326.5, -0.5, 191], h: 14 }, sotto6: { e: [-347, -1.4, 210], a: [-333, -2, 206], h: 14 }, sottonotte: { e: [-328, -1.4, 193], a: [-336, -2, 215], h: 23 },
+  // espansione: coordinate svizzere LV95 [est, nord, altezza sul terreno, o quota se supera 180]
+  ...Object.fromEntries(Object.entries({
+    v_giunta: [[2705700, 1114330, 30], [2706000, 1114420, 5], 11], v_minusio: [[2705950, 1114560, 60], [2706250, 1114780, 0], 10], v_rivapiana: [[2706420, 1114290, 12], [2706560, 1114400, 3], 16], v_tenero: [[2708850, 1115000, 60], [2709050, 1115230, 0], 11], v_gordola: [[2709900, 1115250, 40], [2710060, 1115480, 5], 11],
+    v_diga: [[2708730, 1116850, 470], [2708810, 1117110, 400], 11], v_diga2: [[2708640, 1117060, 520], [2708830, 1117115, 460], 15], v_vogorno: [[2709450, 1119850, 40], [2709660, 1120030, 0], 11], v_corippo: [[2708360, 1121330, 90], [2708170, 1121450, 0], 11],
+    v_lavertezzo: [[2708060, 1123900, 35], [2707930, 1124060, 0], 11], v_salti: [[2707766, 1124112, 541], [2707732, 1124136, 540], 12], v_salti2: [[2707697, 1124160, 542], [2707732, 1124136, 540], 15], v_brione: [[2704330, 1127960, 40], [2704180, 1128130, 0], 11], v_gerra: [[2705180, 1130520, 35], [2705030, 1130670, 0], 11], v_frasco: [[2705260, 1132600, 35], [2705140, 1132740, 0], 11], v_sonogno: [[2703900, 1133980, 35], [2703730, 1134110, 0], 11],
+  }).map(([k, [e, a, h]]) => [k, { e: [e[0] - 2705000, e[2], 1114000 - e[1]], a: [a[0] - 2705000, a[2], 1114000 - a[1]], h, lv: true }])),
   duomo: { e: [-240, 1.7, 20], a: [-262, 6, -30], h: 14 }, lago: { e: [330, 25, 60], a: [200, 5, -250], h: 9 },
 };
+const free = (n) => { const [e, a, h = '11'] = n.split('=')[1].split(':'), p = (s) => { const [x, y, z] = s.split(',').map(Number); return [x - 2705000, z, 1114000 - y]; }; return { e: p(e), a: p(a), h: +h, lv: true }; };
 const [dir = 'shots', ...names] = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const server = await preview({ preview: { port: 0, open: false }, logLevel: 'error' });
@@ -46,16 +54,18 @@ if (await page.$('.error')) { console.log(await page.textContent('.error')); pro
 await page.addStyleTag({ content: '#menu,#hud{display:none!important}' });
 for (const n of names.length ? names : Object.keys(VIEWS)) {
   const info = await page.evaluate(async (v) => {
-    const g = window.__gioco, V = g.THREE.Vector3;
-    g.view.override = { eye: new V(v.e[0], g.height(v.e[0], v.e[2]) + v.e[1], v.e[2]), at: new V(v.a[0], g.height(v.a[0], v.a[2]) + v.a[1], v.a[2]) };
+    const g = window.__gioco, V = g.THREE.Vector3, up = ([x, y, z]) => new V(x, y > 180 && v.lv ? y - 193 : g.height(x, z) + y, z);
+    await g.region.settle(new V(v.e[0], 0, v.e[2]));
+    g.view.override = { eye: up(v.e), at: up(v.a) };
     g.hour = v.h;
     g.draw();
     while (g.terrain.pending) await new Promise((r) => setTimeout(r, 60));
+    for (let i = 0; i < 60; i++) { g.region.update(new V(v.e[0], 0, v.e[2])); await new Promise((r) => setTimeout(r, 6)); } // la mappa delle luci arriva da un altro filo
     const t = performance.now();
     g.draw();
     return { ms: Math.round(performance.now() - t), calls: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles };
-  }, VIEWS[n]);
-  await page.screenshot({ path: `${dir}/${n}.png` });
+  }, VIEWS[n] ?? free(n));
+  await page.screenshot({ path: `${dir}/${n.split('=')[0]}.png` });
   console.log(n, JSON.stringify(info));
 }
 await browser.close();

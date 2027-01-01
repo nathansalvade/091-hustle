@@ -90,7 +90,7 @@ describe('mappa grande', () => {
   const b = { x0: -750, z0: -500, w: 1500, h: 1000 };
   it('intera sta nella finestra e resta centrata', () => { const f = keep({ x: 400, z: -300, zoom: 1 }, b, 1500, 1000); expect(f).toEqual({ x: 0, z: 0, zoom: 1 }); expect(fit(b, 1500, 800)).toBeCloseTo(0.8); });
   it('ingrandendo il punto sotto il puntatore resta fermo', () => { const f = zoomAt({ x: 0, z: 0, zoom: 2 }, 1.5, 200, -100, b, 1500, 1000); expect(f.x + 200 / 3).toBeCloseTo(100); expect(f.z - 100 / 3).toBeCloseTo(-50); });
-  it('non esce mai dalla zona e rispetta i limiti di ingrandimento', () => { const f = keep({ x: 9999, z: -9999, zoom: 99 }, b, 1600, 900); expect(f.zoom).toBe(MOST); const k = fit(b, 1600, 900) * MOST; expect(f.x + 800 / k).toBeCloseTo(750); expect(f.z - 450 / k).toBeCloseTo(-500); });
+  it('non esce mai dalla zona e rispetta i limiti di ingrandimento', () => { const f = keep({ x: 9999, z: -9999, zoom: 9999 }, b, 1600, 900); expect(f.zoom).toBe(MOST); const k = fit(b, 1600, 900) * MOST; expect(f.x + 800 / k).toBeCloseTo(750); expect(f.z - 450 / k).toBeCloseTo(-500); });
 });
 
 describe('traffico', () => {

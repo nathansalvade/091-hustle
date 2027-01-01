@@ -6,6 +6,10 @@ export interface Tree { x: number; y: number; z: number; h: number; r: number; k
 /** Specie, nell'ordine scritto da tools/pipeline/trees.py. */
 export const enum K { Broad, Conifer, Cypress, Palm, Shrub, Plane, Evergreen, Bloom }
 const KINDS = 8;
+/** Posti nelle maglie vicine riservati ai boschi che si caricano mentre ci si muove. */
+const WOOD = [2600, 1600, 60, 60, 260, 60, 160, 60];
+/** Oltre questa distanza, di solito, le piante dei boschi usano la forma piu' leggera. */
+const THICK = 130;
 /** Valore che distingue gli abeti nello shader: i loro rami lunghi non si ridimensionano. */
 const FIR = 0.125;
 /** Quota a cui comincia la chioma, in altezze d'albero. */
@@ -98,6 +102,12 @@ const UNSTRETCH = `
   if(aCol.a>.5&&aLow!=.125&&aLow!=.72){ vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
     float k=mix(sc.x,sqrt(sc.x*sc.y),.5)*.86; transformed=aCtr+(transformed-aCtr)*k/sc; }`;
 
+/** Boschi: qui si disegnano solo le piante lontane; quelle vicine hanno la loro maglia, quelle remote diventano chioma del paesaggio. */
+const STAND = `
+  #ifdef STAND
+  { float sd=distance(instanceMatrix[3].xz,uStand.xy); float keep=step(uStand.z,sd)*(1.-smoothstep(uStand.w-60.,uStand.w,sd)); transformed*=keep; }
+  #endif`;
+
 /**
  * Trasparenza della pianta fra telecamera e auto: distanza fra la linea di vista e la chioma (o il tronco), trattati come cilindri.
  * Dipende solo dalla distanza, percio' cresce e cala senza scatti.
@@ -165,6 +175,16 @@ function model(kind: K, lod: number): THREE.BufferGeometry {
   return b.build(LOW[kind]);
 }
 
+/** Piante di un tassello che si carica e si scarica. */
+interface Stand { list: Tree[]; colors: THREE.Color[]; meshes: THREE.InstancedMesh[]; x: number; z: number; size: number }
+
+const TINT = [0xbccb84, 0x7f9a6c, 0x708a5e, 0xb9c784, 0xa9ba74, 0xc9d48c, 0x86a066, 0xe0a4b4];
+const V = new THREE.Vector3(), O = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
+/** Posizione, giro e misure di una pianta: `i` da' a ognuna un aspetto un poco diverso. */
+const place = (t: Tree, i: number, m: THREE.Matrix4) => m.compose(O.set(t.x, t.y - 0.1, t.z), Q.setFromAxisAngle(UP, i * 1.7), V.set(t.r * (0.92 + ((i * 7) % 13) / 80), t.h, t.r * (0.92 + ((i * 5) % 11) / 68)));
+/** Una geometria nuova che usa gli stessi vertici di un'altra. */
+const shared = (from: THREE.BufferGeometry) => { const to = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(from.attributes)) to.setAttribute(k, a); return to; };
+
 export class Trees {
   readonly group = new THREE.Group();
   list: Tree[] = [];
@@ -173,6 +193,11 @@ export class Trees {
   private meshes: THREE.InstancedMesh[][] = [];
   private last = new THREE.Vector3(1e9, 0, 0);
   private colors: THREE.Color[] = [];
+  private readonly stands = new Map<string, Stand>();
+  /** Centro, inizio e fine della fascia in cui i boschi si disegnano con le istanze fisse. */
+  readonly band = { value: new THREE.Vector4(0, 0, THICK, 500) };
+  private far: THREE.BufferGeometry[] = [];
+  private wood!: THREE.MeshStandardMaterial;
 
   /** `sort` corregge la specie o scarta (null) una pianta dei dati; `more` aggiunge quelle dei luoghi modellati. */
   async load(sort: (t: Tree) => Tree | null = (t) => t, more: Tree[] = []) {
@@ -182,12 +207,12 @@ export class Trees {
     const map = leafTexture();
     const mat = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.75 });
     const wind = this.wind;
-    mat.onBeforeCompile = (s) => {
-      s.uniforms.uT = wind; Object.assign(s.uniforms, this.clear);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; attribute vec3 aCtr; attribute float aLow; varying vec4 vC; varying float vSee; varying vec3 vB; uniform vec3 uEye,uCar; uniform float uT,uClear;')
+    const compile: THREE.Material['onBeforeCompile'] = (s) => {
+      s.uniforms.uT = wind; s.uniforms.uStand = this.band; Object.assign(s.uniforms, this.clear);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; attribute vec3 aCtr; attribute float aLow; varying vec4 vC; varying float vSee; varying vec3 vB; uniform vec3 uEye,uCar; uniform float uT,uClear; uniform vec4 uStand;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vC=aCol; vB=vec3(position.xz*length(instanceMatrix[0].xyz),position.y*length(instanceMatrix[1].xyz)); ${UNSTRETCH} float ph=instanceMatrix[3].x*.13+instanceMatrix[3].z*.17;
-          transformed.xz+=aCol.a*position.y*vec2(sin(uT*1.1+ph+position.y*3.),cos(uT*.9+ph))*.022; ${CLEAR}`);
+          transformed.xz+=aCol.a*position.y*vec2(sin(uT*1.1+ph+position.y*3.),cos(uT*.9+ph))*.022; ${CLEAR} ${STAND}`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vC; varying float vSee; varying vec3 vB;
         float bh(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
         float bn(vec2 p){ vec2 i=floor(p), f=fract(p); f*=f*(3.-2.*f); return mix(mix(bh(i),bh(i+vec2(1.,0.)),f.x),mix(bh(i+vec2(0.,1.)),bh(i+1.),f.x),f.y); }`)
@@ -204,6 +229,8 @@ export class Trees {
         // controluce: attraverso le foglie passa una parte del sole
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#if NUM_DIR_LIGHTS>0\nif(vC.a>.5) totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.05,1.1,.55)*directionalLights[0].color*pow(max(dot(normalize(-vViewPosition),directionalLights[0].direction),0.),3.)*.10;\n#endif');
     };
+    mat.onBeforeCompile = compile;
+    this.wood = mat.clone(); this.wood.defines = { ...this.wood.defines, STAND: '' }; this.wood.onBeforeCompile = compile;
     const depth = new THREE.MeshDepthMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide });
     depth.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; attribute vec3 aCtr; attribute float aLow;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${UNSTRETCH}`);
@@ -211,11 +238,11 @@ export class Trees {
     };
     const count = new Array<number>(KINDS).fill(0);
     for (const t of this.list) count[t.kind]++;
-    const tint = [0xbccb84, 0x7f9a6c, 0x708a5e, 0xb9c784, 0xa9ba74, 0xc9d48c, 0x86a066, 0xe0a4b4], r = random(9);
+    const tint = TINT, r = random(9);
     this.colors = this.list.map((t) => new THREE.Color(tint[t.kind]).multiplyScalar(0.78 + r() * 0.4).offsetHSL((r() - 0.5) * 0.045, (r() - 0.5) * 0.12, 0));
     for (let k = 0; k < KINDS; k++) {
       this.meshes.push([0, 1, 2].map((lod) => {
-        const m = new THREE.InstancedMesh(model(k, lod), mat, Math.max(1, count[k]));
+        const m = new THREE.InstancedMesh(model(k, lod), mat, Math.max(1, count[k] + (lod < 2 ? WOOD[k] : 0)));
         m.frustumCulled = false;
         m.castShadow = lod < 2;
         m.receiveShadow = lod < 2;
@@ -223,9 +250,39 @@ export class Trees {
         m.setColorAt(0, new THREE.Color(1, 1, 1));
         m.count = 0;
         this.group.add(m);
+        if (lod === 2) this.far.push(m.geometry);
         return m;
       }));
     }
+  }
+
+  /** Aggiunge il bosco di un tassello: angolo nord-ovest e lato servono a non disegnarlo quando e' alle spalle. */
+  plant(key: string, list: Tree[], x: number, z: number, size: number) {
+    const tint = TINT, r = random(list.length + Math.round(x + z)), s: Stand = { list, meshes: [], x: x + size / 2, z: z + size / 2, size, colors: list.map((t) => new THREE.Color(tint[t.kind]).multiplyScalar(0.7 + r() * 0.42).offsetHSL((r() - 0.5) * 0.05, (r() - 0.5) * 0.12, 0)) };
+    const m = new THREE.Matrix4(), box = new THREE.Box3();
+    for (let k = 0; k < KINDS; k++) {
+      const own = list.flatMap((t, i) => (t.kind === k ? [i] : [])); if (!own.length) continue;
+      const mesh = new THREE.InstancedMesh(shared(this.far[k]), this.wood, own.length); box.makeEmpty();
+      own.forEach((i, j) => { mesh.setMatrixAt(j, place(list[i], i, m)); mesh.setColorAt(j, s.colors[i]); const t = list[i]; box.expandByPoint(V.set(t.x - t.r, t.y, t.z - t.r)).expandByPoint(V.set(t.x + t.r, t.y + t.h, t.z + t.r)); });
+      mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); mesh.castShadow = false; mesh.receiveShadow = false;
+      this.group.add(mesh); s.meshes.push(mesh);
+    }
+    this.stands.set(key, s); this.last.set(1e9, 0, 0);
+  }
+
+  uproot(key: string) {
+    const s = this.stands.get(key); if (!s) return;
+    for (const m of s.meshes) { this.group.remove(m); m.dispose(); for (const n of Object.keys(m.geometry.attributes)) m.geometry.deleteAttribute(n); m.geometry.dispose(); }
+    this.stands.delete(key); this.last.set(1e9, 0, 0);
+  }
+
+  /** Fin dove i boschi sono fatti di alberi: oltre, il terreno si alza a fare da chioma. */
+  set reach(m: number) { this.band.value.w = m; }
+
+  /** Piante attorno a un punto, bosco compreso; `town`: anche quelle della citta'. */
+  *around(x: number, z: number, r: number, town = true): Generator<Tree> {
+    if (town) for (const t of this.list) if (Math.abs(t.x - x) < r && Math.abs(t.z - z) < r) yield t;
+    for (const s of this.stands.values()) if (Math.abs(s.x - x) < s.size / 2 + r && Math.abs(s.z - z) < s.size / 2 + r) for (const t of s.list) if (Math.abs(t.x - x) < r && Math.abs(t.z - z) < r) yield t;
   }
 
   /** Rende trasparenti le piante che coprono l'auto o la telecamera; `null` le lascia tutte piene. */
@@ -237,14 +294,26 @@ export class Trees {
   update(p: THREE.Vector3, near: number, mid: number, force = false) {
     if (!force && this.last.distanceToSquared(p) < 36) return;
     this.last.copy(p);
-    const n = this.meshes.map(() => [0, 0, 0]), m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), o = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const n = this.meshes.map(() => [0, 0, 0]), m = new THREE.Matrix4();
     this.list.forEach((t, i) => {
       const d = Math.hypot(t.x - p.x, t.z - p.z, (t.y - p.y) * 0.7), lod = d < near ? 0 : d < mid ? 1 : 2, mesh = this.meshes[t.kind][lod];
       const j = n[t.kind][lod]++;
-      m.compose(o.set(t.x, t.y - 0.1, t.z), q.setFromAxisAngle(up, i * 1.7), s.set(t.r * (0.92 + ((i * 7) % 13) / 80), t.h, t.r * (0.92 + ((i * 5) % 11) / 68)));
-      mesh.setMatrixAt(j, m);
+      mesh.setMatrixAt(j, place(t, i, m));
       mesh.setColorAt(j, this.colors[i]);
     });
+    // dei boschi qui passano solo le piante vicine: le altre stanno nelle istanze del tassello, e lo shader non le ripete
+    const thick = Math.min(mid, THICK), close = Math.min(near, 45); let edge = thick;
+    for (const w of this.stands.values()) {
+      if (Math.max(Math.abs(w.x - p.x), Math.abs(w.z - p.z)) > w.size / 2 + thick) continue;
+      w.list.forEach((t, i) => {
+        const d = Math.hypot(t.x - p.x, t.z - p.z); if (d >= thick) return;
+        const lod = d < close ? 0 : 1, mesh = this.meshes[t.kind][lod], j = n[t.kind][lod];
+        if (j >= mesh.instanceMatrix.count) { edge = Math.min(edge, d); return; }
+        n[t.kind][lod]++; mesh.setMatrixAt(j, place(t, i, m)); mesh.setColorAt(j, w.colors[i]);
+      });
+    }
+    this.band.value.set(p.x, p.z, edge, this.band.value.w);
+    for (const w of this.stands.values()) { const on = Math.hypot(Math.max(0, Math.abs(w.x - p.x) - w.size / 2), Math.max(0, Math.abs(w.z - p.z) - w.size / 2)) < this.band.value.w; for (const m of w.meshes) m.visible = on; }
     this.meshes.forEach((a, k) => a.forEach((x, l) => { x.count = n[k][l]; x.instanceMatrix.needsUpdate = true; x.instanceColor!.needsUpdate = true; }));
   }
 }

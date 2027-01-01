@@ -43,9 +43,9 @@ const cuts = (a: P, b: P, c: P, d: P) => { const o = (p: P, q: P, r: P) => (q[0]
 
 /**
  * Rete pedonale: vie e vialetti della mappa piu' i marciapiedi ai lati delle strade. Si passa da un lato all'altro
- * solo vicino alle strisce (`crossings`) o nelle strade a traffico lento.
+ * solo vicino alle strisce (`crossings`) o nelle strade a traffico lento. `raised` e `lane` dicono dove valgono i marciapiedi e le vie a piedi.
  */
-export function walkways(roads: readonly Road[], crossings: readonly (readonly number[])[], raised: (x: number, z: number) => boolean): Node[] {
+export function walkways(roads: readonly Road[], crossings: readonly (readonly number[])[], raised: (x: number, z: number) => boolean, lane: (x: number, z: number) => boolean = () => true): Node[] {
   const net = new Net(), drive = roads.filter((r) => !r.u && DRIVE.has(r.k) && r.k !== 'living_street'), segs = new Map<string, { a: P; b: P; slow: boolean }[]>();
   for (const r of drive) for (let i = 1; i < r.p.length; i++) {
     const a = r.p[i - 1], b = r.p[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / CELL)), done = new Set<string>();
@@ -61,13 +61,33 @@ export function walkways(roads: readonly Road[], crossings: readonly (readonly n
   const ends: number[] = [], line = (p: P[], keep: (x: number, z: number) => boolean) => {
     let last = -1; p.forEach(([x, z]) => { if (!keep(x, z)) { if (last >= 0) ends.push(last); last = -1; return; } const n = net.add(x, z); if (last >= 0) { const v = between([net.nodes[last].x, net.nodes[last].z], [x, z]); if (v < 2) net.link(last, n, v > 0); } else ends.push(n); last = n; }); if (last >= 0) ends.push(last);
   };
-  for (const r of roads) if (!r.u && WALK.has(r.k)) line(trace(r.p, 0), () => true);
+  for (const r of roads) if (!r.u && WALK.has(r.k)) line(trace(r.p, 0), lane);
   for (const r of drive) for (const s of [-1, 1]) line(trace(r.p, s * (r.w / 2 + 0.95)), raised);
   // capi vicini: angoli fra marciapiedi e sbocchi dei vialetti
   const join = (k: number, reach: number) => { const a = net.nodes[k]; for (const o of net.near(a.x, a.z, reach)) if (o !== k) { const v = between([a.x, a.z], [net.nodes[o].x, net.nodes[o].z]); if (v < 2) net.link(k, o, v > 0); } };
   for (const k of new Set(ends)) join(k, 6);
   for (const [x, z] of stripes) { const l = net.near(x, z, 9); for (const a of l) for (const b of l) if (a < b) { const p = net.nodes[a], q = net.nodes[b]; if (Math.hypot(p.x - q.x, p.z - q.z) < 14 && between([p.x, p.z], [q.x, q.z]) === 1) net.link(a, b, true); } }
   return net.nodes;
+}
+
+/** Rete in una forma che passa da un filo di esecuzione all'altro senza copie: punti e collegamenti (da, a, attraversa). */
+export interface Flat { xz: Float32Array; links: Int32Array }
+export function flatten(nodes: readonly Node[]): Flat {
+  const links: number[] = []; nodes.forEach((n, i) => { for (const l of n.links) links.push(i, l.to, l.cross ? 1 : 0); });
+  return { xz: Float32Array.from(nodes.flatMap((n) => [n.x, n.z])), links: Int32Array.from(links) };
+}
+export function unfold(f: Flat): Node[] {
+  const out: Node[] = Array.from({ length: f.xz.length / 2 }, (_, i) => ({ x: f.xz[i * 2], z: f.xz[i * 2 + 1], links: [] }));
+  for (let i = 0; i < f.links.length; i += 3) out[f.links[i]].links.push({ to: f.links[i + 1], cross: !!f.links[i + 2], open: null });
+  return out;
+}
+
+/** Rete pedonale dei paesi: solo fra le case (`homes`, centri degli edifici) e fuori dal riquadro `skip`, gia' coperto dalla citta'. */
+export function villages(roads: readonly Road[], homes: Float32Array, skip: readonly [number, number, number, number]): Node[] {
+  const R = 45, cells = new Map<string, number>(), key = (x: number, z: number) => `${Math.floor(x / R)}_${Math.floor(z / R)}`;
+  for (let i = 0; i < homes.length; i += 2) { const k = key(homes[i], homes[i + 1]); cells.set(k, (cells.get(k) ?? 0) + 1); }
+  const lived = (x: number, z: number) => { let n = 0; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) n += cells.get(key(x + i * R, z + j * R)) ?? 0; return n > 5 && !(x > skip[0] && z > skip[1] && x < skip[2] && z < skip[3]); };
+  return walkways(roads, [], lived, lived);
 }
 
 /** Rete delle strade per chi pedala: linea di mezzeria, la corsia la sceglie chi la percorre. */

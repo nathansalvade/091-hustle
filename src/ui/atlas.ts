@@ -1,9 +1,9 @@
 import type { Minimap } from './minimap';
 
-/** Porzione di citta' mostrata: centro in metri e ingrandimento (1 = tutta la zona). */
+/** Porzione di territorio mostrata: centro in metri e ingrandimento (1 = tutta la zona). */
 export interface Frame { x: number; z: number; zoom: number }
 export interface Bounds { x0: number; z0: number; w: number; h: number }
-export const MOST = 9;
+export const MOST = 210;
 
 /** Pixel per metro con cui la zona intera sta nella finestra. */
 export const fit = (b: Bounds, w: number, h: number) => Math.min(w / b.w, h / b.h);
@@ -28,7 +28,7 @@ export class Atlas {
   private drawn: Frame | null = null; private wait = 0;
   private drag: { x: number; y: number } | null = null;
   constructor(private readonly c: HTMLCanvasElement, private readonly map: Minimap) {
-    c.addEventListener('wheel', (e) => { e.preventDefault(); this.frame = zoomAt(this.frame, Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.0022), e.clientX - innerWidth / 2, e.clientY - innerHeight / 2, map.bounds, innerWidth, innerHeight); }, { passive: false });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); this.frame = zoomAt(this.frame, Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.003), e.clientX - innerWidth / 2, e.clientY - innerHeight / 2, map.bounds, innerWidth, innerHeight); }, { passive: false });
     c.addEventListener('pointerdown', (e) => { this.drag = { x: e.clientX, y: e.clientY }; c.setPointerCapture(e.pointerId); });
     c.addEventListener('pointermove', (e) => { if (!this.drag) return; const k = this.scale; this.go(-(e.clientX - this.drag.x) / k, -(e.clientY - this.drag.y) / k); this.drag = { x: e.clientX, y: e.clientY }; });
     for (const n of ['pointerup', 'pointercancel'] as const) c.addEventListener(n, () => { this.drag = null; });
@@ -38,9 +38,9 @@ export class Atlas {
   private go(dx: number, dz: number) { this.frame = keep({ x: this.frame.x + dx, z: this.frame.z + dz, zoom: this.frame.zoom }, this.map.bounds, innerWidth, innerHeight); }
   open() { this.drag = null; this.drawn = null; this.go(0, 0); }
   /** Porta chi gioca al centro, abbastanza vicino da leggere le vie. */
-  centre(x: number, z: number) { this.frame = keep({ x, z, zoom: Math.max(3, this.frame.zoom) }, this.map.bounds, innerWidth, innerHeight); }
+  centre(x: number, z: number) { this.frame = keep({ x, z, zoom: Math.max(1.6 / fit(this.map.bounds, innerWidth, innerHeight), this.frame.zoom) }, this.map.bounds, innerWidth, innerHeight); }
   move(dt: number, x: number, y: number, zoom: number) {
-    if (zoom) this.frame = zoomAt(this.frame, Math.exp(zoom * dt * 1.8), 0, 0, this.map.bounds, innerWidth, innerHeight);
+    if (zoom) this.frame = zoomAt(this.frame, Math.exp(zoom * dt * 2.6), 0, 0, this.map.bounds, innerWidth, innerHeight);
     if (x || y) { const v = 620 * dt / this.scale; this.go(x * v, -y * v); }
   }
 
@@ -59,10 +59,10 @@ export class Atlas {
   }
   /** Scala in metri e nord. */
   private ruler(g: CanvasRenderingContext2D, w: number, h: number, k: number, d: number) {
-    const m = [10, 20, 50, 100, 200, 500].findLast((v) => v * k < 190 * d) ?? 10, l = m * k, x = w - 28 * d - l, y = h - 30 * d;
+    const m = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].findLast((v) => v * k < 190 * d) ?? 10, l = m * k, x = w - 28 * d - l, y = h - 30 * d;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#07192acc'; g.beginPath(); g.roundRect(x - 14 * d, y - 26 * d, l + 28 * d, 42 * d, 6 * d); g.roundRect(w - 62 * d, 24 * d, 38 * d, 46 * d, 6 * d); g.fill();
     g.strokeStyle = g.fillStyle = '#fbf5e9'; g.lineWidth = 2 * d; g.lineJoin = 'miter'; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 7 * d); g.lineTo(x + l, y + 7 * d); g.lineTo(x + l, y); g.stroke();
-    g.font = `500 ${13 * d}px Jost, 'Segoe UI', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(`${m} m`, x + l / 2, y - 6 * d);
+    g.font = `500 ${13 * d}px Jost, 'Segoe UI', sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(m < 1000 ? `${m} m` : `${m / 1000} km`, x + l / 2, y - 6 * d);
     const nx = w - 43 * d; g.beginPath(); g.moveTo(nx, 30 * d); g.lineTo(nx + 6 * d, 44 * d); g.lineTo(nx, 41 * d); g.lineTo(nx - 6 * d, 44 * d); g.closePath(); g.fill(); g.fillText('N', nx, 62 * d);
   }
 }

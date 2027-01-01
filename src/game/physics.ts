@@ -25,12 +25,26 @@ export class Physics {
     this.ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   }
 
-  private add(d: RAPIER.ColliderDesc) { return this.world.createCollider(d.setFriction(0.9), this.ground); }
+  /** Se c'e', annota i collider creati: chi li ha chiesti potra' toglierli tutti insieme. */
+  private log: RAPIER.Collider[] | null = null;
+  private add(d: RAPIER.ColliderDesc) { const c = this.world.createCollider(d.setFriction(0.9), this.ground); this.log?.push(c); return c; }
+
+  /** Esegue `make` e restituisce gli ostacoli fissi che ha creato, per `drop`. */
+  batch(make: () => void): RAPIER.Collider[] { const l: RAPIER.Collider[] = this.log = []; try { make(); } finally { this.log = null; } return l; }
+  /** Toglie dal mondo ostacoli creati con `batch`. */
+  drop(list: RAPIER.Collider[]) {
+    for (const c of list.splice(0)) { this.thin.delete(c.handle); this.ramps.delete(c.handle); this.world.removeCollider(c, false); }
+  }
+
+  /** Griglia di quote a passo `step`: `at` da' la quota di colonna (da ovest) e riga (da nord). */
+  grid(n: number, step: number, x0: number, z0: number, at: (c: number, r: number) => number) {
+    const h = new Float32Array((n + 1) * (n + 1)), side = n * step;
+    for (let c = 0; c <= n; c++) for (let r = 0; r <= n; r++) h[c * (n + 1) + r] = at(c, r);
+    this.add(RAPIER.ColliderDesc.heightfield(n, n, h, { x: side, y: 1, z: side }).setTranslation(x0 + side / 2, 0, z0 + side / 2));
+  }
 
   heightfield(t: HeightTile) {
-    const n = t.size, h = new Float32Array((n + 1) * (n + 1));
-    for (let c = 0; c <= n; c++) for (let r = 0; r <= n; r++) h[c * (n + 1) + r] = t.node(c, r);
-    this.add(RAPIER.ColliderDesc.heightfield(n, n, h, { x: n, y: 1, z: n }).setTranslation(t.x0 + n / 2, 0, t.z0 + n / 2));
+    this.grid(t.size, 1, t.x0, t.z0, (c, r) => t.node(c, r));
   }
 
   /** `unseen`: rampa invisibile che addolcisce i cordoli. */
@@ -40,6 +54,8 @@ export class Physics {
     const c = this.add(RAPIER.ColliderDesc.cylinder(h / 2, r).setTranslation(x, y + h / 2, z));
     if (r <= 0.5) this.thin.add(c.handle);
   }
+
+  ball(x: number, y: number, z: number, r: number) { this.add(RAPIER.ColliderDesc.ball(r).setTranslation(x, y, z)); }
 
   /** Un corpo mobile che la telecamera attraversa: un'auto di passaggio non la fa sobbalzare. */
   pass(c: RAPIER.Collider) { this.thin.add(c.handle); }

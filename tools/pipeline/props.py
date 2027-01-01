@@ -27,6 +27,9 @@ def main():
     s = np.load(CACHE / "surf.npz")
     pts, ways = osm.load()
     roads = [r for r in road_list() if r["kind"] in CARS and not r["under"]]
+    if not roads:
+        json.dump({k: {} if k in ("props", "signs") else [] for k in ("props", "walls", "cars", "rails", "labels", "signs", "plates", "stalls")}, open(OUT / "props.json", "w"))
+        return
     tree = shapely.STRtree([r["line"] for r in roads])
     dist, ix = ndi.distance_transform_edt(foot | s["lake"], return_indices=True)
     droad, ixr = ndi.distance_transform_edt(foot | s["lake"] | s["carriage"], return_indices=True)
@@ -70,7 +73,7 @@ def main():
                     out.setdefault("shelter", []).append(local(q, v))
                 break
     # lampioni: OSM ne segna solo una parte; lungo le strade illuminate senza lampioni noti si completano ogni 27 m
-    known = [(o[0] + OE, ON - o[2]) for o in out["lamp"]]
+    known = [(o[0] + OE, ON - o[2]) for o in out.setdefault("lamp", [])]
     st_walk = np.load(CACHE / "surf.npz")["walk"]
     for r in roads:
         if RANK[r["kind"]] < 1 or r["tags"].get("lit") == "no" or r["kind"] == "trunk" or r["name"] == "" or r["surface"] in COBBLES:
@@ -82,7 +85,7 @@ def main():
             v = np.array([-u[1], u[0]]) * (1 if i % 2 or r["w"] < 6 else -1)
             for off in (0.45, 0.8, 1.2):
                 q = c + v * (r["w"] / 2 + off)
-                if ok(q) and st_walk[cell(q)] and min(np.hypot(q[0] - x, q[1] - y) for x, y in known) > 21:
+                if ok(q) and st_walk[cell(q)] and min((np.hypot(q[0] - x, q[1] - y) for x, y in known), default=99) > 21:
                     known.append(tuple(q))
                     out["lamp"].append(local(q, v))
                     break

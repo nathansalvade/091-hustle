@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buffer, texture, type WorldMeta } from './data';
+import { buffer, type WorldMeta } from './data';
 import type { Detail } from './detail';
 import { Windows } from './windows';
 import { cutAll } from './sites';
@@ -18,35 +18,13 @@ export function solidOf(m: THREE.Mesh): Solid {
   return { positions: out, indices: Uint32Array.from(m.geometry.getIndex()!.array) };
 }
 
-/** Divide una maglia dello sfondo in spicchi attorno all'area: quelli alle spalle della telecamera non si disegnano. */
-function sectors(m: THREE.Mesh, n = 12): THREE.Mesh[] {
-  const g = m.geometry, p = g.getAttribute('position'), index = g.getIndex()!, by: number[][] = Array.from({ length: n }, () => []), v = new THREE.Vector3();
-  m.updateMatrix();
-  for (let i = 0; i < index.count; i += 3) {
-    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
-    v.fromBufferAttribute(p, a).applyMatrix4(m.matrix);
-    by[Math.min(n - 1, Math.floor((Math.atan2(v.z, v.x) / (Math.PI * 2) + 0.5) * n))].push(a, b, c);
-  }
-  return by.filter((k) => k.length).map((k) => {
-    const o = new THREE.BufferGeometry(), box = new THREE.Box3();
-    for (const [name, at] of Object.entries(g.attributes)) o.setAttribute(name, at);
-    o.setIndex(k);
-    // il volume di ogni spicchio e' il suo, non quello dei vertici condivisi
-    for (const i of k) box.expandByPoint(v.fromBufferAttribute(p, i));
-    o.boundingBox = box; o.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    const s = new THREE.Mesh(o, m.material); s.name = m.name; s.renderOrder = 0.7; s.position.copy(m.position); s.scale.copy(m.scale); s.quaternion.copy(m.quaternion);
-    return s;
-  });
-}
-
 export class Buildings {
   readonly group = new THREE.Group();
-  readonly far = new THREE.Group();
   readonly solids: Solid[] = [];
   private readonly trims: { mesh: THREE.Mesh; x: number; z: number }[] = [];
   readonly windows = new Windows();
-  private readonly walls: THREE.Material;
-  private readonly roofs: THREE.Material;
+  readonly walls: THREE.Material;
+  readonly roofs: THREE.Material;
 
   constructor(private readonly meta: WorldMeta, d: Detail, overview: THREE.Texture) {
     this.walls = this.wallMaterial(d);
@@ -77,22 +55,9 @@ export class Buildings {
     for (const t of this.trims) t.mesh.visible = Math.hypot(Math.max(Math.abs(t.x - x) - h, 0), Math.max(Math.abs(t.z - z) - h, 0)) < 220;
   }
 
-  /** Versante e montagne: solo da vedere, fuori dall'area percorribile. */
-  async loadFar() {
-    const [scene, near, hor] = await Promise.all([parse('surroundings.glb'), texture('surroundings.webp'), texture('horizon.webp')]);
-    for (const m of [...scene.children] as THREE.Mesh[]) {
-      const building = m.name === 'walls' || m.name === 'roofs';
-      m.material = building
-        ? new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness: 0.95 })
-        : new THREE.MeshStandardMaterial({ map: m.name === 'near' ? near : hor, roughness: 1, envMapIntensity: 0.7 });
-      if (m.name === 'walls') this.litFar(m.material as THREE.MeshStandardMaterial);
-      for (const part of sectors(m)) this.far.add(part);
-    }
-    return this.far;
-  }
-
-  /** Di sera sul versante si accendono le finestre: punti di luce a passo di piano, senza geometria in piu'. */
-  private litFar(m: THREE.MeshStandardMaterial) {
+  /** Case lontane: di sera si accendono le finestre, punti di luce a passo di piano senza geometria in piu'. */
+  distant() {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness: 0.95 });
     m.onBeforeCompile = (s) => {
       s.uniforms.uNight = this.windows.night; s.uniforms.uAwake = this.windows.awake;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=(modelMatrix*vec4(position,1.)).xyz;');
@@ -102,6 +67,7 @@ export class Buildings {
           float soft=clamp(max(fwidth(q.x),fwidth(q.y)),.02,1.), on=step(1.-uAwake*.32,h)*step(abs(n.y),.4);
           totalEmissiveRadiance+=mix(vec3(1.,.72,.40),vec3(1.,.88,.68),fract(h*17.))*uNight*on*mix((1.-smoothstep(.16,.16+soft,f.x))*(1.-smoothstep(.2,.2+soft,f.y))*1.3,.5,smoothstep(.4,1.,soft)); }`);
     };
+    return m;
   }
 
   private wallMaterial(d: Detail) {
@@ -152,11 +118,18 @@ export class Buildings {
           vec3 col=mix(avg,ph,.72*inside);
           vec3 wn=normalize(vWN); wn*=sign(wn.y+1e-4);
           vec2 slope=normalize(wn.xz+vec2(1e-5,0.)); vec2 across=vec2(-slope.y,slope.x);
-          float fd=1.-smoothstep(18.,75.,length(vW-cameraPosition)); float tile=vColor.a*smoothstep(.02,.12,length(wn.xz));
+          float fd=1.-smoothstep(18.,75.,length(vW-cameraPosition)); float slope1=smoothstep(.02,.12,length(wn.xz)), slab=step(.3,vColor.a)*step(vColor.a,.7), tile=step(.7,vColor.a)*slope1;
           float w=dot(vW.xz,across)*6.2832/.21; float r=dot(vW.xz,slope)/.33;
           gB=cos(w)*tile*fd; gA=vec3(across.x,0.,across.y);
           float below=1.-step(0.,dot(cameraPosition-vW,wn)); tile*=1.-below; gB*=1.-below; col=mix(col,vec3(.16,.105,.07),below);
           col*=1.+tile*fd*(.20*sin(w)-.28*smoothstep(.86,1.,fract(r)));
+          if(slab>0.){ // piode: lastre di gneiss a corsi irregolari, ognuna con la sua tinta; il bordo di sotto fa ombra
+            float u=dot(vW.xz,across), v=dot(vW,vec3(slope.x,-.6,slope.y)), rowv=v/.34+.18*sin(u*.7), row=floor(rowv), f=fract(rowv), wid=.55+.5*fract(sin(row*12.9)*437.5), cu=u/wid+row*.37, id=floor(cu), e=fract(cu);
+            float h=fract(sin(id*127.1+row*311.7)*43758.5453), near=1.-smoothstep(12.,60.,length(vW-cameraPosition));
+            float gap=max(smoothstep(.80,.98,f),(1.-smoothstep(.02,.07,min(e,1.-e)))*.8);
+            col*=mix(1.,(.70+.55*h)*(1.-.55*gap),mix(.25,1.,near)*(1.-below));
+            col=mix(col,vec3(.20,.21,.13),.35*smoothstep(.55,.9,fract(sin(floor(u*.8)*7.3+floor(v*.9)*3.1)*517.3))*near*(1.-below)); // muschio
+          }
           diffuseColor.rgb*=col;`)
         .replace('#include <normal_fragment_maps>', 'normal=normalize(normal-(viewMatrix*vec4(gA,0.)).xyz*gB*.55);');
     };

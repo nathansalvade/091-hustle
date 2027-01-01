@@ -11,7 +11,7 @@ const jobs = {
   muri: async () => {
     const { g, hit, H, roomy } = window.__prova, out = []; let n = 0;
     for (let k = 0; k < 500 && n < 60; k++) {
-      const x = -650 + ((k * 137.3) % 1300), z = -400 + ((k * 91.7) % 800), a = k * 1.1, y = H(x, z); if (!roomy(x, z, a)) continue;
+      const x = -650 + ((k * 137.3) % 1300), z = -400 + ((k * 91.7) % 800), a = k * 1.1, y = H(x, z); if (y < -0.5 || !roomy(x, z, a)) continue; // non nel lago: da li' il gioco riporta a riva
       const d = g.ph.ray({ x, y: y + 1, z }, { x: -Math.sin(a), y: 0, z: -Math.cos(a) }, 60); if (d === null || d < 12 || d > 40) continue;
       out.push(hit('muro', x, z, a, 10 + (n % 5) * 8, d)); n++;
     }

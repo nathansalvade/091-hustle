@@ -56,8 +56,62 @@ const PANES = () => mergeGeometries([new THREE.BoxGeometry(3.76, 2.0, 0.015).tra
 const SOLID: Record<string, [number, number, number, number]> = { bench: [0.85, 0.35, 0.28, 0], rack: [1.0, 0.4, 0.4, 0], bikes: [2.0, 0.5, 0.6, 0.3], recycling: [1.9, 0.75, 0.57, 0], billboard: [1.4, 1.2, 0.08, 0], shelter: [2, 1.2, 0.06, -0.7], meter: [0.17, 0.9, 0.13, 0], charger: [0.22, 0.8, 0.15, 0] };
 const COLLIDE: Record<string, [number, number]> = { lamp: [0.13, 6], bin: [0.23, 0.9], fountain: [1.55, 0.7], tap: [0.2, 1], bollard: [0.1, 0.95], stop: [0.06, 2.7], signal: [0.09, 3.3], flag: [0.08, 7], post: [0.25, 1.4], hydrant: [0.14, 0.85] };
 
+type Placed = [number, number, number, number];
+type Lift = (x: number, z: number) => number;
+/** Vetro delle pensiline, uno per tutte. */
+const PANE = new THREE.MeshStandardMaterial({ color: 0xbfd3d8, transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
+const shapes = new Map<string, THREE.BufferGeometry>();
+const shape = (k: string, make: () => THREE.BufferGeometry) => { let g = shapes.get(k); if (!g) shapes.set(k, g = make()); return g; };
+/** La lanterna sta sul muro: la sua quota non dipende dal marciapiede. */
+const stand = (kind: string, [x, y, z]: Placed, lift: Lift) => (kind === 'lantern' ? y : y + lift(x, z));
+
+/** Tutti gli oggetti di un tipo in una maglia a istanze; le pensiline hanno anche i vetri. */
+export function furniture(kind: string, list: readonly Placed[], lift: Lift, material: THREE.Material): THREE.InstancedMesh[] {
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), mesh = new THREE.InstancedMesh(shape(kind, () => mergeGeometries(MODELS[kind]())), material, list.length);
+  list.forEach((o, i) => mesh.setMatrixAt(i, m.compose(new THREE.Vector3(o[0], stand(kind, o, lift), o[2]), q.setFromAxisAngle(up, o[3]), one)));
+  mesh.castShadow = mesh.receiveShadow = true;
+  if (kind !== 'shelter') return [mesh];
+  const panes = new THREE.InstancedMesh(shape('vetri', PANES), PANE, list.length); panes.instanceMatrix.array.set(mesh.instanceMatrix.array);
+  return [mesh, panes];
+}
+
+/** Ingombri per la fisica. */
+export function solid(ph: Physics, kind: string, list: readonly Placed[], lift: Lift) {
+  for (const o of list) {
+    const [x, , z, yaw] = o, y = stand(kind, o, lift), c = COLLIDE[kind];
+    if (c) ph.cylinder(x, y - 0.3, z, c[0], c[1] + 0.3);
+    else if (SOLID[kind]) { const [hx, hy, hz, dz] = SOLID[kind]; ph.box(x + Math.sin(yaw) * dz, y + hy, z + Math.cos(yaw) * dz, hx, hy, hz, yaw); }
+  }
+}
+
+/** Dove sta la luce di lampioni e lanterne. */
+export function bulbs(kind: string, list: readonly Placed[], lift: Lift): THREE.Vector3[] {
+  if (kind !== 'lamp' && kind !== 'lantern') return [];
+  const [out, up] = kind === 'lamp' ? [1.1, 5.9] : [0.7, -0.22];
+  return list.map((o) => new THREE.Vector3(out * Math.sin(o[3]) + o[0], stand(kind, o, lift) + up, out * Math.cos(o[3]) + o[2]));
+}
+
+const glow = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: { value: 0 } },
+  vertexShader: 'varying vec2 vQ; varying float vD; void main(){ vQ=position.xy*2.; vec4 c=viewMatrix*instanceMatrix[3]; vD=length(c.xyz); c.xy+=position.xy*(1.1+vD*.012); gl_Position=projectionMatrix*c; }',
+  fragmentShader: `varying vec2 vQ; varying float vD; uniform float uNight; void main(){
+    float d=max(0.,1.-length(vQ)), a=d*d*d*.75;
+    gl_FragColor=vec4(vec3(1.,.78,.50)*a*uNight*smoothstep(900.,250.,vD),1.);
+    #include <colorspace_fragment>
+  }`,
+});
+
+/** Aloni attorno ai lampioni: la luce che arriva a terra e sui muri viene da `lamplight`. */
+export function halos(lamps: readonly THREE.Vector3[], dusk: { value: number }): THREE.InstancedMesh {
+  const m = new THREE.Matrix4(); glow.uniforms.uNight = dusk;
+  const halo = new THREE.InstancedMesh(shape('alone', () => new THREE.PlaneGeometry(1, 1)), glow, lamps.length);
+  lamps.forEach((l, i) => { halo.setMatrixAt(i, m.makeTranslation(l.x, l.y + 0.2, l.z)); });
+  halo.frustumCulled = false; halo.visible = false; halo.renderOrder = 2;
+  return halo;
+}
+
 /** Oggetti alti, che si riconoscono anche da lontano. */
-const TALL = new Set(['lamp', 'lantern', 'flag', 'shelter', 'signal', 'fountain']);
+export const TALL = new Set(['lamp', 'lantern', 'flag', 'shelter', 'signal', 'fountain']);
 
 export class Props {
   readonly group = new THREE.Group();
@@ -67,10 +121,11 @@ export class Props {
   readonly under: THREE.Vector3[] = [];
   private readonly spread: { mesh: THREE.InstancedMesh; all: Float32Array; tall: boolean }[] = [];
   private readonly last = new THREE.Vector2(1e9, 0);
-  private readonly dusk = { value: 0 };
+  readonly dusk = { value: 0 };
   private halo: THREE.InstancedMesh | null = null;
   private readonly lights: THREE.PointLight[] = [];
-  private readonly mat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+  /** Materiale degli arredi: colori sui vertici, di notte si accendono le parti luminose. */
+  readonly mat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
 
   constructor(private readonly ph: Physics, private readonly detail: Detail) {
     this.mat.onBeforeCompile = (s) => {
@@ -111,26 +166,12 @@ export class Props {
   }
 
   build(p: PropsData, map: MapData, lift: (x: number, z: number) => number) {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
     for (const [kind, all] of Object.entries(p.props)) {
       const list = all.filter(([x, , z]) => !taken(x, z));
       if (!list.length) continue;
-      const mesh = new THREE.InstancedMesh(mergeGeometries(MODELS[kind]()), this.mat, list.length);
-      const panes = kind === 'shelter' ? new THREE.InstancedMesh(PANES(), new THREE.MeshStandardMaterial({ color: 0xbfd3d8, transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }), list.length) : null;
-      list.forEach(([x, y0, z, yaw], i) => {
-        const y = kind === 'lantern' ? y0 : y0 + lift(x, z);
-        mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), one));
-        panes?.setMatrixAt(i, m);
-        const c = COLLIDE[kind];
-        if (c) this.ph.cylinder(x, y - 0.3, z, c[0], c[1] + 0.3);
-        else if (SOLID[kind]) { const [hx, hy, hz, dz] = SOLID[kind]; this.ph.box(x + Math.sin(yaw) * dz, y + hy, z + Math.cos(yaw) * dz, hx, hy, hz, yaw); }
-        if (kind === 'lantern') this.lamps.push(new THREE.Vector3(0.7 * Math.sin(yaw) + x, y - 0.22, 0.7 * Math.cos(yaw) + z));
-        if (kind === 'lamp') this.lamps.push(new THREE.Vector3(1.1 * Math.sin(yaw) + x, y + 5.9, 1.1 * Math.cos(yaw) + z));
-      });
-      mesh.castShadow = mesh.receiveShadow = true;
-      this.group.add(mesh);
-      this.spread.push({ mesh, all: Float32Array.from(mesh.instanceMatrix.array), tall: TALL.has(kind) });
-      if (panes) { this.group.add(panes); this.spread.push({ mesh: panes, all: Float32Array.from(panes.instanceMatrix.array), tall: false }); }
+      const made = furniture(kind, list, lift, this.mat);
+      solid(this.ph, kind, list, lift); this.lamps.push(...bulbs(kind, list, lift));
+      for (const mesh of made) { this.group.add(mesh); this.spread.push({ mesh, all: Float32Array.from(mesh.instanceMatrix.array), tall: mesh === made[0] && TALL.has(kind) }); }
     }
     this.group.add(roadSigns(p, lift, this.mat, (x, y, z, h) => this.ph.cylinder(x, y - 0.2, z, 0.045, h + 0.2)));
     const parts: THREE.BufferGeometry[] = [], stones: THREE.BufferGeometry[] = [];
@@ -175,27 +216,10 @@ export class Props {
     }
   }
 
-  /** Aloni attorno ai lampioni: la luce che arriva a terra e sui muri viene da `lamplight`. */
-  private glow() {
-    const n = this.lamps.length, m = new THREE.Matrix4();
-    const material = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: this.dusk },
-      vertexShader: 'varying vec2 vQ; varying float vD; void main(){ vQ=position.xy*2.; vec4 c=viewMatrix*instanceMatrix[3]; vD=length(c.xyz); c.xy+=position.xy*(1.1+vD*.012); gl_Position=projectionMatrix*c; }',
-      fragmentShader: `varying vec2 vQ; varying float vD; uniform float uNight; void main(){
-        float d=max(0.,1.-length(vQ)), a=d*d*d*.75;
-        gl_FragColor=vec4(vec3(1.,.78,.50)*a*uNight*smoothstep(900.,250.,vD),1.);
-        #include <colorspace_fragment>
-      }`,
-    });
-    const halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material, n);
-    this.lamps.forEach((l, i) => { halo.setMatrixAt(i, m.makeTranslation(l.x, l.y + 0.2, l.z)); });
-    halo.frustumCulled = false; halo.visible = false; halo.renderOrder = 2; this.halo = halo; this.group.add(halo);
-  }
-
   /** Luci vere solo per i faretti al coperto, dove la mappa dall'alto non arriva. */
   update(p: THREE.Vector3, night: number) {
     this.night.value = night;
-    if (!this.halo) this.glow(); // al primo fotogramma ci sono anche i lampioni della stazione
+    if (!this.halo) this.group.add(this.halo = halos(this.lamps, this.dusk)); // al primo fotogramma ci sono anche i lampioni della stazione
     this.dusk.value = night; this.halo!.visible = night > 0.03; lamplight.set(night);
     const near = this.under.map((l) => [l.distanceToSquared(p), l] as const).filter((k) => k[0] < 45 * 45).sort((a, b) => a[0] - b[0]);
     this.lights.forEach((l, i) => { l.intensity = near[i] ? 20 : 0; if (near[i]) l.position.copy(near[i][1]); });

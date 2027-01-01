@@ -14,7 +14,7 @@ const STEPS: Record<Ground, readonly [readonly [number, number, number, number],
 export interface Ears {
   /** Auto guidata; `cabin`: si ascolta da dentro l'abitacolo. */
   car: { speed: number; throttle: number; slip: number; revs: number; shifting: boolean; voice: Voice; cabin: boolean } | null;
-  horn: boolean; shore: number; night: number;
+  horn: boolean; shore: number; night: number; /** vicinanza e forza di un fiume, da 0 a 1 */ river: number; /** quota sul lago in metri: in alto si sente il vento */ up: number;
   /** Quanta gente c'e' vicino, da 0 a 1. */ people: number;
   /** Quanto verde c'e' attorno, da 0 a 1: di notte ci cantano i grilli. */ green: number;
   /** Auto di passaggio piu' vicina: distanza, velocita' e lato (-1 sinistra, 1 destra). */ passing: { d: number; v: number; side: number } | null;
@@ -34,7 +34,7 @@ export class Sound {
   private inMenu = true;
   private noise!: AudioBuffer;
   private engine!: { o: OscillatorNode; o2: OscillatorNode; body: GainNode; f: BiquadFilterNode; g: GainNode; grit: GainNode; beat: GainNode };
-  private lake!: GainNode; private skid!: GainNode; private horn!: GainNode; private wind!: GainNode; private tyre!: GainNode; private murmur!: GainNode; private crickets!: GainNode;
+  private lake!: GainNode; private skid!: GainNode; private horn!: GainNode; private wind!: GainNode; private tyre!: GainNode; private murmur!: GainNode; private crickets!: GainNode; private stream!: GainNode; private splash!: GainNode; private breeze!: { g: GainNode; f: BiquadFilterNode };
   private pass!: { g: GainNode; f: BiquadFilterNode; p: StereoPannerNode };
   private coach!: { o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode; roll: GainNode; p: StereoPannerNode };
   private bird = 3; private gull = 5;
@@ -62,6 +62,10 @@ export class Sound {
     sway(this.lapping.gain, 0.13, 0.014); sway(this.lapping.gain, 0.21, 0.009);
     this.menu(this.inMenu);
     this.lake = loop('lowpass', 420, 0.3, a).g; this.skid = loop('bandpass', 1900, 5).g; this.wind = loop('lowpass', 700, 0.2).g; this.tyre = loop('bandpass', 260, 0.5).g;
+    // fiume: fondo largo e, sopra, lo scroscio che non sta mai fermo
+    this.stream = loop('lowpass', 900, 0.2, a).g; const sp = this.splash = c.createGain(); sp.gain.value = 0; sp.connect(a);
+    for (const [f, hz] of [[1500, 0.31], [2600, 0.47]] as const) { const l = loop('bandpass', f, 0.9, sp).g; l.gain.value = 0.5; sway(l.gain, hz, 0.2); sway(l.gain, hz * 5.1, 0.12); }
+    this.breeze = loop('bandpass', 420, 0.8, a);
     // brusio di voci: due fasce del parlato che si gonfiano per conto loro
     const crowd = this.murmur = c.createGain(); crowd.gain.value = 0; crowd.connect(a);
     for (const [f, hz] of [[310, 0.37], [620, 0.53]] as const) { const l = loop('bandpass', f, 1.6, crowd).g; l.gain.value = 0.5; sway(l.gain, hz, 0.22); sway(l.gain, hz * 7.3, 0.12); }
@@ -171,13 +175,15 @@ export class Sound {
     set(this.wind.gain, Math.min(0.2, v * v * 0.00028)); set(this.tyre.gain, Math.min(0.16, v * 0.0055)); set(this.skid.gain, 0.2 * (c?.slip ?? 0)); set(this.horn.gain, c && s.horn ? 1 : 0, 0.01);
     set(this.lake.gain, 0.16 * Math.exp(-s.shore / 45) * (0.75 + 0.25 * Math.sin(t * 0.9)), 0.3);
     const quiet = c ? 0.35 : 1;
+    set(this.stream.gain, 0.17 * s.river * (c ? 0.45 : 1), 0.5); set(this.splash.gain, 0.10 * s.river ** 1.6 * quiet, 0.5);
+    const gust = 0.5 + 0.3 * Math.sin(t * 0.23) + 0.2 * Math.sin(t * 0.61 + 1); set(this.breeze.g.gain, 0.05 * Math.min(1, Math.max(0, s.up - 40) / 500) * gust * quiet, 0.9); set(this.breeze.f.frequency, 300 + 260 * gust, 0.9);
     set(this.murmur.gain, 0.1 * s.people * quiet, 0.8); set(this.crickets.gain, 0.012 * s.green * Math.max(0, s.night * 1.6 - 0.6) * quiet, 0.8);
     const p = s.passing, near = p ? 1 / (1 + (p.d / 7) ** 2) : 0;
     set(this.pass.g.gain, p ? 0.55 * near * Math.min(1, p.v / 9) * quiet : 0, 0.12); if (p) { set(this.pass.f.frequency, 260 + p.v * 45 + near * 500, 0.12); set(this.pass.p.pan, p.side * 0.8, 0.12); }
     const b = s.bus, m = this.coach, bn = b ? 1 / (1 + (b.d / 8) ** 2) : 0;
     if (b && b.d < 90) { const hz = 27 + (b.v * 7.5 % 24) + b.load * 9; set(m.o.frequency, hz, 0.18); set(m.o2.frequency, hz * 2.01, 0.18); set(m.f.frequency, 170 + 330 * b.load + b.v * 12, 0.15); set(m.g.gain, 0.34 * bn * (0.4 + 0.6 * b.load) * quiet, 0.12); set(m.roll.gain, 0.5 * bn * Math.min(1, b.v / 9) * quiet, 0.12); set(m.p.pan, b.side * 0.8, 0.12); } else { set(m.g.gain, 0); set(m.roll.gain, 0); }
     this.bird -= dt; this.gull -= dt;
-    if (this.bird < 0) { this.bird = 1.5 + Math.random() * 7; if (s.night < 0.4 && !c) this.tweet(); }
+    if (this.bird < 0) { this.bird = (1.5 + Math.random() * 7) / (1 + s.green); if (s.night < 0.4 && !c) this.tweet(); }
     if (this.gull < 0) { this.gull = 6 + Math.random() * 14; const near = Math.exp(-s.shore / 90); if (s.night < 0.5 && !c && near > 0.12) this.cry(near); }
   }
 }

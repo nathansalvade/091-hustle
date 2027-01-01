@@ -198,18 +198,8 @@ def sidewalks(st):
     print("marciapiedi:", round(walk.area), "m2,", tot, "triangoli")
 
 
-def main():
-    d, lake, n_b = terrain()
-    print("ponti ricostruiti:", n_b)
-    pts, ways = osm.load()
-    roads = road_list()
-    foot = np.load(CACHE / "roofz.npy") > 0  # impronte degli edifici
-    pad = int((AREA["eMin"] - d.e0) / d.res)
-    lakeq = lake[pad:-pad, pad:-pad].repeat(2, 0).repeat(2, 1)
-    lake_v = vector(lakeq, 1.0, 50)
-    st = Streets(lake_v)
-    print("carreggiate", round(st.carriage.area), "marciapiedi", round(st.walk.area), "parcheggi", round(st.parking.area), "pietra", round(st.stone.area), flush=True)
-
+def surfaces(d, lakeq, foot, st):
+    """Colore del suolo e poligoni delle superfici; scrive in cache `surf.npz` per alberi e arredo."""
     b = (AREA["eMin"], AREA["nMin"], AREA["eMax"], AREA["nMax"])
     ortho = np.moveaxis(mosaic("swissimage*", b, R)[:3], 0, -1).astype(np.float32)
     lum = ortho.mean(-1)
@@ -217,6 +207,7 @@ def main():
     chm = np.load(CACHE / "veg.npz")["chm"].repeat(2, 0).repeat(2, 1)
     carriage, parking, stone, walk = (burn([g]) > 0 for g in (st.carriage, st.parking, st.stone, st.walk))
     paved = burn([st.paved]) > 0
+    pad = int((AREA["eMin"] - d.e0) / d.res)
     rail, lawn = burn([st.rail]) > 0, burn([st.lawn]) > 0
     hard = carriage | parking | stone | walk | paved | rail
     # verde: prati OSM, ortofoto verde, terreno sotto le chiome vicino ai prati, scarpate
@@ -260,6 +251,23 @@ def main():
     base = np.clip(base, 0, 255).astype(np.uint8)
     np.savez_compressed(CACHE / "surf.npz", carriage=carriage, asphalt=carriage | parking, stone=stone, walk=walk, grass=grass, rail=rail,
                         lake=lakeq, parking=parking, hard=hard)
+    return {"base": base, "asphalt_v": asphalt_v, "stone_v": stone_v, "grass_v": grass_v, "paved_v": paved_v}
+
+
+def main():
+    d, lake, n_b = terrain()
+    print("ponti ricostruiti:", n_b)
+    pts, ways = osm.load()
+    roads = road_list()
+    foot = np.load(CACHE / "roofz.npy") > 0  # impronte degli edifici
+    pad = int((AREA["eMin"] - d.e0) / d.res)
+    lakeq = lake[pad:-pad, pad:-pad].repeat(2, 0).repeat(2, 1)
+    lake_v = vector(lakeq, 1.0, 50)
+    st = Streets(lake_v)
+    print("carreggiate", round(st.carriage.area), "marciapiedi", round(st.walk.area), "parcheggi", round(st.parking.area), "pietra", round(st.stone.area), flush=True)
+
+    s = surfaces(d, lakeq, foot, st)
+    base, asphalt_v, stone_v, grass_v, paved_v = (s[k] for k in ("base", "asphalt_v", "stone_v", "grass_v", "paved_v"))
     sidewalks(st)
 
     (OUT / "ground").mkdir(parents=True, exist_ok=True)
